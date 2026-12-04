@@ -9,9 +9,9 @@ import { ResourceService } from "@/gen/forge/v1/resource_pb";
 import { TeamService } from "@/gen/forge/v1/team_pb";
 import { TemplateService } from "@/gen/forge/v1/template_pb";
 import { create } from "@bufbuild/protobuf";
-import { ADMIN, authAs, type Caller, READER, renderWithApi, signIn } from "@/test/helpers";
+import { ADMIN, asPage, authAs, type Caller, READER, renderWithApi, signIn } from "@/test/helpers";
 import Catalog from "./(app)/services/page";
-import Ownership from "./(app)/ownership/page";
+import { OwnershipView } from "@/components/views/ownership";
 
 // A service's tier and SLO, and a team's members (phase 15, B).
 
@@ -95,7 +95,7 @@ describe("a service's tier and SLO in its settings", () => {
 
 describe("the teams", () => {
   it("shows each team's members, and nothing about on-call", async () => {
-    renderWithApi(<Ownership />, forge(world({ caller: ADMIN })));
+    renderWithApi(asPage(OwnershipView, "Teams"), forge(world({ caller: ADMIN })));
     const teams = within(await screen.findByRole("table", { name: "Teams" }));
     const billing = teams.getByText("billing").closest("tr")!;
     expect(within(billing).getByText("6")).toBeTruthy();

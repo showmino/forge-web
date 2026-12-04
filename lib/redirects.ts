@@ -11,6 +11,9 @@ export const moved: { source: string; destination: string }[] = [
   { source: "/clusters", destination: "/platform?tab=clusters" },
   { source: "/rules", destination: "/platform?tab=rules" },
   { source: "/adoption", destination: "/platform?tab=adoption" },
+  { source: "/ownership", destination: "/platform?tab=teams" },
+  // The Services page has each service's resources, and a filter for them.
+  { source: "/resources", destination: "/services?resources=with" },
   // A team decides its approvals from Home; Platform lists every run.
   { source: "/approvals", destination: "/" },
   // Previews are on Home and on their service's page.

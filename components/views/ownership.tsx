@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { usePermissions } from "@/components/app-shell";
 import { useApi } from "@/components/providers";
 import { NameLink, TextLink } from "@/components/ui/button";
-import { Empty, ErrorNote, Loading, PageHeader, Panel, Section, TableFrame, td, th, tr } from "@/components/ui/layout";
+import { Empty, ErrorNote, Loading, Panel, Section, TableFrame, td, th, tr, type ViewHeader } from "@/components/ui/layout";
 import { Stats } from "@/components/ui/pipeline";
 import { StatusBadge } from "@/components/ui/status";
 import { listAllServices } from "@/lib/api";
@@ -14,8 +14,10 @@ import { ownership } from "@/lib/ownership";
 
 const row = "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-4 py-[11px] first:border-t-0";
 
-// Which GitHub team answers for each service, and what has no owner.
-export default function Ownership() {
+// Which GitHub team answers for each service, and what has no owner: the
+// teams of the organization with their services and members. Platform's
+// Teams tab; the Services page has each service's team and a "No owner" filter.
+export function OwnershipView({ header }: { header: ViewHeader }) {
   const api = useApi();
   const services = useQuery({ queryKey: ["services"], queryFn: () => listAllServices(api) });
   const teams = useQuery({ queryKey: ["teams"], queryFn: () => api.teams.listTeams({}).then((r) => r.teams) });
@@ -31,11 +33,7 @@ export default function Ownership() {
 
   return (
     <>
-      <PageHeader
-        title="Ownership"
-        lead="Every service belongs to a GitHub team of the organization, and names the people to ask. A service whose team is not on GitHub has nobody who answers for it."
-        cli="forge team list"
-      />
+      {header("forge team list")}
       {services.isPending || (teams.isPending && !teams.error) ? (
         <Loading what="owners" />
       ) : services.error ? (
