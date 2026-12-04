@@ -168,6 +168,11 @@ describe("the home page", () => {
 
   const stat = (label: string) => screen.getByText(label, { selector: "div" }).parentElement!.textContent;
 
+  it("is titled after the GitHub organization the Forge serves", async () => {
+    renderWithApi(<Home />, forge(world({ caller: { ...ADMIN, org: "My Org" } })));
+    expect(await screen.findByRole("heading", { level: 1, name: "My Org Developer Platform" })).toBeTruthy();
+  });
+
   it("says what Forge is for, with the actions the role allows", async () => {
     renderWithApi(<Home />, forge(world()));
     expect(screen.getByRole("heading", { level: 1, name: "Internal Developer Platform" })).toBeTruthy();
@@ -260,14 +265,11 @@ describe("the home page", () => {
     await waitFor(() => expect(text("Clusters")).toContain("1 needs a look"));
   });
 
-  it("shows the way to production when nothing needs the caller", async () => {
+  it("shows no checklist when nothing needs the caller", async () => {
     renderWithApi(<Home />, forge(world({ quiet: true })));
-    expect(await screen.findByRole("heading", { name: "Get started" })).toBeTruthy();
-    const steps = within(screen.getByRole("list", { name: "Get started" }));
-    expect(steps.getByText("Sign in to Forge").textContent).toContain("(done)");
-    // An admin is on the way to production; the list follows once their role is known.
-    expect(await screen.findByRole("link", { name: "Create your first service" })).toBeTruthy();
     await waitFor(() => expect(stat("Need a decision")).toContain("All clear"));
+    expect(screen.queryByRole("list", { name: "Needs attention" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Get started" })).toBeNull();
     expect(await screen.findByText("No deploy has ended in the last 24 hours.")).toBeTruthy();
   });
 
