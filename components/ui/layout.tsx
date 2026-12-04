@@ -39,6 +39,11 @@ export function PageHeader({
   );
 }
 
+// ViewHeader draws the top of the page a view is shown on (Activity,
+// Platform): the view hands it the command that does what it shows, and any
+// buttons of its own, and the page decides the title around them.
+export type ViewHeader = (cli: string, actions?: ReactNode) => ReactNode;
+
 // Crumbs says where the page sits: "Services / platform-engineering".
 export function Crumbs({ children }: { children: ReactNode }) {
   return (

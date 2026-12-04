@@ -96,40 +96,29 @@ const icon = {
 };
 
 // adminOnly hides a link from everyone else; the API refuses them anyway.
+// Four places for everyone: Home is what needs you, Services the catalog,
+// Activity everything that ran or changed, Docs the docs. What only admins
+// work with is under Platform. A group with nothing to show is left out.
 type Item = { href: string; label: string; icon: keyof typeof icon; match: (p: string) => boolean; adminOnly?: boolean };
 const groups: { label: string; items: Item[] }[] = [
-  { label: "", items: [{ href: "/", label: "Home", icon: "overview", match: (p) => p === "/" }] },
   {
-    label: "Build",
+    label: "",
     items: [
+      { href: "/", label: "Home", icon: "overview", match: (p) => p === "/" },
       {
         href: "/services",
-        label: "Catalog",
+        label: "Services",
         icon: "services",
-        match: (p) => p.startsWith("/services") || p.startsWith("/create"),
+        match: (p) => p.startsWith("/services") || p.startsWith("/create") || p.startsWith("/templates"),
       },
-      { href: "/templates", label: "Templates", icon: "templates", match: (p) => p.startsWith("/templates") },
-      { href: "/docs", label: "TechDocs", icon: "docs", match: (p) => p.startsWith("/docs") },
+      { href: "/activity", label: "Activity", icon: "deployments", match: (p) => p.startsWith("/activity") || p.startsWith("/operations") },
+      { href: "/docs", label: "Docs", icon: "docs", match: (p) => p.startsWith("/docs") },
     ],
   },
   {
-    label: "Run",
+    label: "Admins only",
     items: [
-      { href: "/environments", label: "Environments", icon: "environments", match: (p) => p.startsWith("/environments") },
-      { href: "/clusters", label: "Clusters", icon: "clusters", match: (p) => p.startsWith("/clusters"), adminOnly: true },
-      { href: "/deployments", label: "Deployments", icon: "deployments", match: (p) => p.startsWith("/deployments") },
-      { href: "/resources", label: "Resources", icon: "resources", match: (p) => p.startsWith("/resources") },
-      { href: "/operations", label: "Operations", icon: "operations", match: (p) => p.startsWith("/operations") },
-    ],
-  },
-  {
-    label: "Govern",
-    items: [
-      { href: "/rules", label: "Rules", icon: "rules", match: (p) => p.startsWith("/rules") },
-      { href: "/approvals", label: "Approvals", icon: "approvals", match: (p) => p.startsWith("/approvals") },
-      { href: "/ownership", label: "Ownership", icon: "ownership", match: (p) => p.startsWith("/ownership") },
-      { href: "/adoption", label: "Adoption", icon: "adoption", match: (p) => p.startsWith("/adoption") },
-      { href: "/audit", label: "Audit log", icon: "audit", match: (p) => p.startsWith("/audit") },
+      { href: "/platform", label: "Platform", icon: "clusters", match: (p) => p.startsWith("/platform") || p.startsWith("/clusters"), adminOnly: true },
     ],
   },
 ];
@@ -347,20 +336,20 @@ function Rail({
         <span className={`font-display text-[19px] font-[750] tracking-[0.01em] [font-stretch:118%] ${m("rail:hidden")}`}>forge</span>
       </Link>
       <nav aria-label="Main" className={`flex flex-col gap-0.5 ${m("rail:w-full rail:items-center")}`}>
-        {groups.map((group) => (
+        {groups.map((group) => ({ ...group, items: group.items.filter((item) => !item.adminOnly || role === "Admin") })).filter((group) => group.items.length > 0).map((group) => (
           <div key={group.label || "home"} className={`flex flex-col gap-0.5 ${m("rail:w-full rail:items-center")}`}>
             {group.label ? (
               <div className={`px-2.5 pb-1.5 pt-3 text-[11px] uppercase tracking-[0.08em] text-rail-fg-2 ${m("rail:hidden")}`}>{group.label}</div>
             ) : null}
             {group.label && mini ? <div aria-hidden="true" className="my-2 hidden h-px w-6 bg-rail-line rail:block" /> : null}
-            {group.items.filter((item) => !item.adminOnly || role === "Admin").map((item) => {
+            {group.items.map((item) => {
               const active = item.match(pathname);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  title={mini ? (item.href === "/approvals" && waiting ? `${item.label}, ${waiting} waiting for your team` : item.label) : undefined}
+                  title={mini ? (item.href === "/" && waiting ? `${item.label}, ${waiting} waiting for your team` : item.label) : undefined}
                   className={`relative flex items-center gap-2.5 rounded-md px-2.5 py-[7px] font-medium no-underline ${m("rail:h-9 rail:w-10 rail:justify-center rail:p-0")} ${
                     active
                       ? `bg-rail-active text-rail-fg before:absolute before:inset-y-2 before:-left-3 before:w-[3px] before:rounded-r-[3px] before:bg-ember before:content-[''] ${m("rail:before:-left-2.5")}`
@@ -388,7 +377,7 @@ function Rail({
                       <span className={`ml-auto font-mono text-[11px] text-rail-fg-2 ${m("rail:hidden")}`}>{services.data.length}</span>
                     </>
                   ) : null}
-                  {item.href === "/approvals" && waiting > 0 ? (
+                  {item.href === "/" && waiting > 0 ? (
                     <>
                       {" "}
                       <span className={`ml-auto rounded-full bg-ember px-1.5 font-mono text-[11px] font-medium text-ember-on ${m("rail:hidden")}`}>

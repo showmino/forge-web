@@ -20,7 +20,7 @@ export default function OperationPage() {
         onDone={() => void queries.invalidateQueries({ queryKey: ["operations"] })}
       />
       <p>
-        <TextLink href="/operations">All operations</TextLink>
+        <TextLink href="/activity?view=running">Everything running now</TextLink>
       </p>
     </>
   );

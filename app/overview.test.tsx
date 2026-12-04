@@ -165,38 +165,20 @@ afterEach(() => {
 });
 
 describe("the home page", () => {
-
-  const stat = (label: string) => screen.getByText(label, { selector: "div" }).parentElement!.textContent;
-
   it("is titled after the GitHub organization the Forge serves", async () => {
     renderWithApi(<Home />, forge(world({ caller: { ...ADMIN, org: "My Org" } })));
     expect(await screen.findByRole("heading", { level: 1, name: "My Org Developer Platform" })).toBeTruthy();
   });
 
-  it("says what Forge is for, with the actions the role allows", async () => {
+  it("says what the person's role lets them do, and leaves Create to the top bar", async () => {
     renderWithApi(<Home />, forge(world()));
     expect(screen.getByRole("heading", { level: 1, name: "Internal Developer Platform" })).toBeTruthy();
-    expect((await screen.findByRole("link", { name: "Create a service" })).getAttribute("href")).toBe("/create");
-    expect(screen.getByRole("link", { name: "Deploy a change" })).toBeTruthy();
-    expect(screen.getByText(/As an/).textContent).toContain("admin");
+    expect((await screen.findByText(/As an/)).textContent).toContain("admin");
+    expect(screen.queryByRole("link", { name: "Create a service" })).toBeNull();
 
     cleanup();
     renderWithApi(<Home />, forge(world({ writer: false })));
-    expect(await screen.findByRole("link", { name: "Browse templates" })).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/As a/).textContent).toContain("reader"));
-    expect(screen.queryByRole("link", { name: "Create a service" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Deploy a change" })).toBeNull();
-  });
-
-  it("leads with four numbers", async () => {
-    renderWithApi(<Home />, forge(world()));
-    await waitFor(() => expect(stat("Services")).toContain("3"));
-    // Five deploys asked for today; of the four that ended, two failed.
-    await waitFor(() => expect(stat("Deploys today")).toContain("5"));
-    expect(stat("Deploys today")).toContain("50% success");
-    // checkout-api is degraded, ledger's deploy failed, and pr-388 ends soon.
-    await waitFor(() => expect(stat("Need a decision")).toContain("3"));
-    expect(stat("Production")).toContain("1 unhealthy");
+    await waitFor(() => expect(screen.getByText(/As a /).textContent).toContain("reader"));
   });
 
   it("lists the services that need a look first, and what needs the caller", async () => {
@@ -205,6 +187,7 @@ describe("the home page", () => {
     await waitFor(() => expect(table.getAllByRole("link").map((a) => a.textContent)).toEqual(["checkout-api", "ledger", "payments"]));
     expect(within(table.getByText("checkout-api").closest("tr")!).getByText("Degraded")).toBeTruthy();
 
+    expect(await screen.findByText(/Here is what needs you first/)).toBeTruthy();
     const needs = within(await screen.findByRole("list", { name: "Needs attention" }));
     const lines = needs.getAllByRole("listitem").map((li) => li.textContent);
     expect(lines[0]).toContain("checkout-api is degraded in production");
@@ -214,10 +197,9 @@ describe("the home page", () => {
 
   it("shows a team member their team's services and what is wrong with them", async () => {
     renderWithApi(<Home />, forge(world({ caller: { teams: ["commerce"] } })));
-    expect(await screen.findByRole("heading", { name: "Your services" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Your team's services" })).toBeTruthy();
     const table = within(await screen.findByRole("table", { name: "Services" }));
     await waitFor(() => expect(table.getAllByRole("link").map((a) => a.textContent)).toEqual(["checkout-api"]));
-    await waitFor(() => expect(stat("Your team's services")).toContain("of 3"));
     const lines = within(await screen.findByRole("list", { name: "Needs attention" }))
       .getAllByRole("listitem")
       .map((li) => li.textContent);
@@ -229,7 +211,8 @@ describe("the home page", () => {
   it("lets a writer extend a preview from the list, and a reader open it", async () => {
     const w = world();
     renderWithApi(<Home />, forge(w));
-    fireEvent.click(await screen.findByRole("button", { name: "Extend pr-388" }));
+    const needs = within(await screen.findByRole("list", { name: "Needs attention" }));
+    fireEvent.click(await needs.findByRole("button", { name: "Extend pr-388" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("heading", { name: "Extend pr-388?" })).toBeTruthy();
     fireEvent.click(dialog.getByRole("button", { name: /Extend/ }));
@@ -243,42 +226,49 @@ describe("the home page", () => {
     expect(screen.getByText(/Their owners are on it/)).toBeTruthy();
   });
 
-  it("lists the deploys that ended, with how", async () => {
+  it("shows what is running now, with the way to the rest of Activity", async () => {
     renderWithApi(<Home />, forge(world()));
-    const list = within(await screen.findByRole("list", { name: "Recent deploys" }));
+    const list = within(await screen.findByRole("list", { name: "Running now" }));
+    const row = list.getByRole("listitem");
+    expect(within(row).getByRole("link").getAttribute("href")).toBe("/operations/op_9f2c4a1b0c3d");
+    expect(row.textContent).toContain("payments");
+    expect(screen.getByRole("link", { name: "Activity" }).getAttribute("href")).toBe("/activity?view=running");
+  });
+
+  it("lists the open previews with the time each has left", async () => {
+    renderWithApi(<Home />, forge(world()));
+    const list = within(await screen.findByRole("list", { name: "Previews" }));
     const rows = list.getAllByRole("listitem").map((li) => li.textContent);
-    expect(rows).toHaveLength(4);
-    expect(rows[0]).toMatch(/Rolled back checkout-api → production/);
-    expect(rows[1]).toMatch(/Failed checkout-api → production/);
-    expect(rows[2]).toMatch(/Failed ledger → staging/);
-    expect(rows[3]).toMatch(/Deployed payments → staging/);
+    expect(rows[0]).toContain("checkout-api");
+    expect(rows[0]).toContain("pr-388");
+    expect(rows[0]).toContain("ends in 2 h");
   });
 
-  it("says how the platform is doing", async () => {
+  it("offers a preview's Extend and Destroy to who may change it, and nothing to a reader", async () => {
     renderWithApi(<Home />, forge(world()));
-    const lines = within(await screen.findByRole("list", { name: "Platform status" }));
-    const text = (label: string) => lines.getByText(label).closest("a")!.textContent;
-    await waitFor(() => expect(text("Production")).toContain("1 unhealthy"));
-    expect(text("Staging")).toContain("Operational");
-    await waitFor(() => expect(text("Previews")).toContain("2 live, 1 ending soon"));
-    await waitFor(() => expect(text("Deploy pipeline")).toContain("1 running"));
-    await waitFor(() => expect(text("Clusters")).toContain("1 needs a look"));
+    const list = within(await screen.findByRole("list", { name: "Previews" }));
+    expect(await list.findByRole("button", { name: "Extend pr-388" })).toBeTruthy();
+    expect(list.getByRole("button", { name: "Destroy pr-388" })).toBeTruthy();
+
+    cleanup();
+    renderWithApi(<Home />, forge(world({ writer: false })));
+    const theirs = within(await screen.findByRole("list", { name: "Previews" }));
+    expect(await screen.findByText(/Their owners are on it/)).toBeTruthy();
+    expect(theirs.queryByRole("button", { name: "Extend pr-388" })).toBeNull();
+    expect(theirs.queryByRole("button", { name: "Destroy pr-388" })).toBeNull();
   });
 
-  it("shows no checklist when nothing needs the caller", async () => {
+  it("says nothing needs the caller when nothing does", async () => {
     renderWithApi(<Home />, forge(world({ quiet: true })));
-    await waitFor(() => expect(stat("Need a decision")).toContain("All clear"));
+    expect(await screen.findByText(/Nothing needs you right now/)).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Needs attention" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Get started" })).toBeNull();
-    expect(await screen.findByText("No deploy has ended in the last 24 hours.")).toBeTruthy();
+    expect(await screen.findByText("Nothing is running.")).toBeTruthy();
+    expect(await screen.findByText(/No preview is open/)).toBeTruthy();
   });
 
   it("says what could not be read, and still shows the rest", async () => {
     renderWithApi(<Home />, forge(world({ auditDown: true, clustersDown: true })));
     expect((await screen.findByRole("alert")).textContent).toContain("The Forge API cannot be reached");
-    const lines = within(await screen.findByRole("list", { name: "Platform status" }));
-    await waitFor(() => expect(lines.getByText("Production").closest("a")!.textContent).toContain("1 unhealthy"));
-    expect(lines.queryByText("Clusters")).toBeNull();
     expect(await screen.findByRole("table", { name: "Services" })).toBeTruthy();
   });
 });

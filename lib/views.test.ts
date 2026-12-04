@@ -132,7 +132,11 @@ describe("the command palette", () => {
     expect(filterJumps(items, "pay").map((i) => i.label)).toEqual(["payments", "pr-42"]);
     expect(filterJumps(items, "pr-42")[0]).toMatchObject({ href: "/services/payments", kind: "Preview · payments" });
     expect(filterJumps(items, "billing").map((i) => i.label)).toEqual(["payments"]);
-    expect(filterJumps(items, "serv").map((i) => i.label)).toEqual(["Catalog of services", "Create service", "payments", "forge-web"]);
+    expect(filterJumps(items, "serv").map((i) => i.label)).toEqual(["Services", "Create a service from a template", "payments", "forge-web"]);
+    // The pages that moved are still found by their old names.
+    expect(filterJumps(items, "audit")[0].href).toBe("/activity?view=everything");
+    expect(filterJumps(items, "deployments")[0].href).toBe("/activity?view=deploys");
+    expect(filterJumps(items, "operations")[0].href).toBe("/activity?view=running");
     expect(filterJumps(items, "")).toHaveLength(9);
     expect(filterJumps(items, "zzz")).toEqual([]);
   });

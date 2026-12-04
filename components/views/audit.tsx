@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { AuditTable } from "@/components/audit-table";
 import { useApi } from "@/components/providers";
 import { Button } from "@/components/ui/button";
-import { Empty, ErrorNote, Loading, PageHeader } from "@/components/ui/layout";
+import { Empty, ErrorNote, Loading, type ViewHeader } from "@/components/ui/layout";
 
 type Filters = { service: string; actor: string; action: string; failedOnly: boolean };
 const NONE: Filters = { service: "", actor: "", action: "", failedOnly: false };
@@ -14,14 +14,15 @@ const input =
   "w-full rounded-md border border-line-strong bg-surface px-2.5 py-[7px] text-[13.5px] text-fg placeholder:text-fg-3";
 const label = "text-[13px] font-medium";
 
-// The audit log: who did what to which service, and how it ended. The filters
-// are the CLI's own, so the command under the title always matches the table.
-export default function AuditLog() {
+// The Everything view of Activity, the audit log: who did what to which
+// service, and how it ended. The filters are the CLI's own, so the command
+// under the title always matches the table.
+export function AuditView({ header }: { header: ViewHeader }) {
   const api = useApi();
   const [draft, setDraft] = useState<Filters>(NONE);
   const [filters, setFilters] = useState<Filters>(NONE);
 
-  // A link such as /audit?service=payments opens the log already filtered.
+  // A link such as /activity?view=everything&service=payments opens the log already filtered.
   useEffect(() => {
     const service = new URLSearchParams(window.location.search).get("service");
     if (!service) return;
@@ -61,7 +62,7 @@ export default function AuditLog() {
 
   return (
     <>
-      <PageHeader title="Audit log" lead="Every platform action, from the CLI, the console or CI, and how it ended. Newest first." cli={cli} />
+      {header(cli)}
       <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
         <label className="flex w-44 flex-col gap-1.5">
           <span className={label}>Service</span>

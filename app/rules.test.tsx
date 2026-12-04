@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApprovalService } from "@/gen/forge/v1/approval_pb";
 import { AuthService } from "@/gen/forge/v1/auth_pb";
 import { PolicyService } from "@/gen/forge/v1/policy_pb";
-import { ADMIN, authAs, type Caller, READER, renderWithApi, signIn } from "@/test/helpers";
-import Rules from "./(app)/rules/page";
+import { ADMIN, asPage, authAs, type Caller, READER, renderWithApi, signIn } from "@/test/helpers";
+import { RulesView } from "@/components/views/rules";
 
 // The Rules page: what Forge checks, and the modes admins set (phase 15, D).
 
@@ -57,7 +57,7 @@ afterEach(() => cleanup());
 
 describe("the rules", () => {
   it("shows a reader each rule's mode, and the ones that are always enforced", async () => {
-    renderWithApi(<Rules />, forge(world({ modes: { "images.pinned-version": "warn" } })));
+    renderWithApi(asPage(RulesView, "Rules"), forge(world({ modes: { "images.pinned-version": "warn" } })));
     const table = within(await screen.findByRole("table", { name: "Rules" }));
     const row = (title: string) => table.getByText(title).closest("tr")!;
     expect(within(row("Images name a version")).getByText("Warn")).toBeTruthy();
@@ -69,7 +69,7 @@ describe("the rules", () => {
 
   it("lets an admin switch a rule's mode", async () => {
     const w = world({ caller: ADMIN });
-    renderWithApi(<Rules />, forge(w));
+    renderWithApi(asPage(RulesView, "Rules"), forge(w));
     const group = within(await screen.findByRole("group", { name: "Mode of Images name a version" }));
     expect(group.getByRole("button", { name: "Enforce" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(group.getByRole("button", { name: "Off" }));

@@ -747,7 +747,7 @@ function OverviewTab({
       </Card>
 
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] items-start gap-4 max-[1100px]:grid-cols-1">
-        <Card icon="pulse" title="Recent activity" more={{ href: `/audit?service=${encodeURIComponent(id)}`, label: `All activity of ${id}` }}>
+        <Card icon="pulse" title="Recent activity" more={{ href: `/activity?view=everything&service=${encodeURIComponent(id)}`, label: `All activity of ${id}` }}>
           {events.isPending ? (
             <Loading what="recent activity" />
           ) : events.error ? (
@@ -1018,7 +1018,7 @@ function ServiceApprovals({ name }: { name: string }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-fg-2">
-        Approve or reject waiting runs on <TextLink href="/approvals">Approvals</TextLink>.
+        Your team approves or rejects a waiting run on <TextLink href="/">Home</TextLink>.
       </p>
       <TableFrame label="Approvals">
         <thead>

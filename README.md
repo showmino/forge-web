@@ -6,8 +6,8 @@ Next.js app with TypeScript and Tailwind CSS.
 
 ## What it is
 
-The web dashboard of Forge: the catalog, a page per service, the templates,
-environments, deployments, operations, ownership and the audit log. The
+The web dashboard of Forge: four places in the menu (Home, Services,
+Activity and Docs) and, for admins, a fifth (Platform). The
 members of a service's team (and an admin) also deploy, promote, roll back,
 manage previews and change its contacts and lifecycle from it; a member of
 any team creates a service of their team from a template, from an image
@@ -25,41 +25,52 @@ caller may do (`AuthService.TestPermissions`, per service, through
 the others. The server only serves the pages and
 `/api/healthz`; it holds no secrets.
 
-- **Home** (`/`): what Forge is for, with the actions the caller's role
-  allows (create, deploy, templates, docs); four numbers (services, or the
-  caller's team's; deploys today and their success rate; what needs the
-  caller; production's health); "Services that need a look first" (an
-  admin's and a reader's) or "Your services" (a team member's: the services
-  whose `owner_team` is one of their teams), each where it hurts most
-  (`lib/catalog.ts`); "Needs you", only when something does (otherwise the
-  services take the whole row); then
-  recent activity, the platform's status and quick links. The numbers of the
-  day and the recent deploys come from the audit log of the last 24 hours,
-  which outlives a restart of the API. "Needs you" is first the production
-  runs of infrastructure repos that wait for the caller's team (pending
-  approvals whose `owner_team` is one of the caller's teams, an admin's too:
-  only the owning team is told; `lib/approvals.ts`), then deployments Argo
-  CD does not call healthy, deploy targets whose last deploy failed, and
-  previews that failed or end within six hours; a team member sees only
-  their team's. The rail counts those waiting runs beside Approvals (a dot
-  on the narrow rail). The dashboard does not know the caller's GitHub user,
-  so a run they started themselves is counted too: the text says "your
-  team's approval".
+- **The menu** (`components/app-shell.tsx`): Home, Services, Activity and
+  Docs; Platform under "Admins only", shown to admins. The pages that were
+  menu items of their own before redirect to where they went
+  (`lib/redirects.ts`, read by `next.config.ts`): `/deployments`,
+  `/operations` and `/audit` to Activity's views, `/clusters`, `/rules` and
+  `/adoption` to Platform's tabs, `/approvals` and `/environments` to Home,
+  `/templates` to Create. A page's own address (`/operations/<id>`,
+  `/clusters/<name>`, `/templates/<name>`) is unchanged.
+- **Home** (`/`): what needs the caller, and nothing else first. "Nothing
+  needs you right now." or "Here is what needs you first.", then "Needs
+  you" ("Problems right now" for a reader): first the production runs of
+  infrastructure repos that wait for the caller's team (pending approvals
+  whose `owner_team` is one of the caller's teams, an admin's too: only the
+  owning team is told; `lib/approvals.ts`), each with Approve and Reject,
+  which ask for a reason as the CLI does and which the API refuses the
+  person who pushed the commit or started the run; then deployments Argo CD
+  does not call healthy, deploy targets whose last deploy failed (from the
+  audit log of the last 24 hours, which outlives a restart of the API), and
+  previews that failed or end within six hours, with Extend. A team member
+  sees only their team's. Below: "Your team's services" (a team member's:
+  the services whose `owner_team` is one of their teams) or "Services that
+  need a look first", each where it hurts most (`lib/catalog.ts`); "Running
+  now" (the running operations); and the previews (a team member's: their
+  team's), each with the time it has left and Extend and Destroy for those
+  who may. The rail counts the waiting runs beside Home (a dot on the narrow
+  rail). The dashboard does not know the caller's GitHub user, so a run they
+  started themselves is counted too: the text says "your team's approval".
+- **Activity** (`/activity`): what happened and what is happening, in three
+  views (`?view=`): Running (`/activity?view=running`: the operations, the
+  running ones first, every one a click away; creates, previews and deletes
+  too), Deploys (the default: every deploy, promotion and rollback running
+  now or ended in the last 7 days, with search and filters for the service,
+  the environment and the status, and the details of the one picked; a
+  duration is the time from the request to the outcome in the audit log,
+  `lib/deployments.ts`; the stage line shows Forge's own steps, image,
+  release, commit, namespace, sync: building and testing happen in the
+  service's CI before Forge is asked) and Everything (the audit log;
+  `&service=<name>` keeps one service's, which its page links).
+- **Platform** (`/platform`, admins only; others are told it is not theirs):
+  tabs (`?tab=`) for Clusters, Rules, Adoption and Approvals, below.
 - **Catalog** (`/services`): tabs for services, templates, resources and,
   for admins, clusters (`components/catalog-tabs.tsx`); search, filters for
   the owner and the status (needs attention, healthy, ready to promote), and
   one table with the environment where each service hurts most, broken
   first. **Resources** (`/resources`) lists every resource of every service
   (`ListResources`); plans and applies stay on a service's Resources tab.
-- **Deployments** (`/deployments`): the day in four numbers (deploys, the
-  success rate, the median duration of the successful ones, failures), then
-  every deploy, promotion and rollback running now or ended in the last 7
-  days, with search and filters for the service, the environment and the
-  status, and the details of the one picked. A duration is the time from
-  the request to the outcome in the audit log (`lib/deployments.ts`). The
-  stage line shows Forge's own steps (image, release, commit, namespace,
-  sync): building and testing happen in the service's CI before Forge is
-  asked.
 - **A service** (`/services/<name>`) has tabs: Overview (cards: the service
   in facts, its resources and dependencies, staging and production, recent
   activity and previews), Deployments
@@ -77,17 +88,10 @@ the others. The server only serves the pages and
   made meanwhile is refused, not overwritten. Delete and Change address are
   in its danger zone, for admins.
   A link to `#settings` opens that tab.
-- **Environments** (`/environments`): staging and production across the
-  catalog (how many services run there, which are not healthy, deploys
-  today) and every preview with the time it has left. A member of a team
-  creates a preview from here, and extends or destroys those of the team's
-  services.
-- **Deployments** (`/deployments`): deploys, promotions and rollbacks of the
-  last 7 days from the audit log, and the running ones from the operations.
-  `/operations` stays: it also lists creates, previews and deletes.
-- **Approvals** (`/approvals`): the production runs of infrastructure repos
-  (Forge phase 12, `ApprovalService`) waiting for an approval, and all of
-  them; Approve and Reject ask for a reason, and the API refuses the person
+- **Approvals** (Platform, `/platform?tab=approvals`): the production runs of
+  infrastructure repos (Forge phase 12, `ApprovalService`) waiting for an
+  approval, and all of them, for every team (a team decides its own from
+  Home); Approve and Reject ask for a reason, and the API refuses the person
   who pushed the commit or started the run unless the repo's team has an
   exception. An approved run Forge could not start shows "Run not started"
   and can be started again. Below: the exceptions and whether each holds
@@ -116,18 +120,16 @@ the others. The server only serves the pages and
   members and on-call rotation, services whose team is not a team on GitHub,
   services with no contacts, teams with no services and teams that own
   services but page nobody. An admin sets a team's on-call there
-  (`TeamService.UpdateTeam`); the home page tells an admin about a team
-  without one. A service's tier and SLO target show in the Catalog (with a
+  (`TeamService.UpdateTeam`). A service's tier and SLO target show in the Catalog (with a
   Tier filter) and on its page, and its team changes them in Settings.
   A service's page has a golden-path card: how many of its checks pass (CI,
   SLO, tracing, runbook, on-call; `ServiceCatalogService.ListServiceChecks`)
   and what to do about each missing one. The Catalog's status filter "Off the
   golden path" keeps the services that miss one (`?status=offpath`).
-- **Rules** (`/rules`): the production runs waiting for the caller's team,
-  then every rule Forge checks (`PolicyService.ListRules`), by kind. An admin
+- **Rules** (Platform, `/platform?tab=rules`): every rule Forge checks (`PolicyService.ListRules`), by kind. An admin
   switches a switchable rule between enforce, warn and off
   (`UpdateRule`); the rules that guard Forge are listed as always enforced.
-- **Adoption** (`/adoption`): the last 30 days in four numbers (active
+- **Adoption** (Platform, `/platform?tab=adoption`): the last 30 days in four numbers (active
   people, deployments against the 30 before, the self-service share of
   people's changes, resources applied; `AuditService.GetAdoption`), "Where
   adoption is stuck" (teams with no service, failing services, services off
@@ -138,11 +140,11 @@ the others. The server only serves the pages and
   role and teams, and your personal tokens (`AuthService.ListTokens`):
   make one (name, scopes, expiry; the token is shown once, with a copy
   button), and revoke one.
-- **Clusters** (`/clusters`, admins only): the cluster Forge runs on
+- **Clusters** (Platform, `/platform?tab=clusters`, its first tab): the cluster Forge runs on
   (`ClusterService`) with its status and how much CPU, memory and disk is in
   use; `/clusters/<name>` adds the pods, every node with its condition, and
-  every persistent volume tied to its service. The rail shows the link to
-  admins only, and the API refuses everyone else. Disk and volumes need
+  every persistent volume tied to its service. The API refuses everyone but
+  an admin. Disk and volumes need
   forge-api's `--prometheus-url`; without it the page says so.
 - **Jump to** (top bar, Ctrl+K or ⌘K): a command palette over the pages,
   the services and the previews.
@@ -205,8 +207,8 @@ the others. The server only serves the pages and
   page the CLI command that does the same. Its tokens are the Tailwind theme
   in `app/globals.css`; its parts are in `components/ui` and
   `components/app-shell.tsx`. Every page follows the design's layout for
-  it: Services, a service, Templates (cards), Docs, Environments, Deployments,
-  Operations, Ownership, the Audit log and Create (in steps: template,
+  it: Services, a service, Docs, Ownership, Activity (the design's
+  Deployments, Operations and Audit log) and Create (in steps: template,
   details, visibility, runtime, review; the whole command is shown beside
   every step as the form is filled in). Create's first step also chooses
   where to start: from a template, or from an image, which skips the

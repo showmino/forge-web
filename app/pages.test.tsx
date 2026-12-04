@@ -13,19 +13,18 @@ import { OperationService } from "@/gen/forge/v1/operation_pb";
 import { DocsService } from "@/gen/forge/v1/docs_pb";
 import { TeamService } from "@/gen/forge/v1/team_pb";
 import { TemplateParameter_Type, TemplateService } from "@/gen/forge/v1/template_pb";
-import { ADMIN, authAs, idToken, READER, renderWithApi, signIn } from "@/test/helpers";
+import { ADMIN, asPage, authAs, idToken, READER, renderWithApi, signIn } from "@/test/helpers";
+import { AuditView } from "@/components/views/audit";
+import { ClustersView } from "@/components/views/clusters";
 import { saveForgeSession } from "@/lib/auth/session";
 import { AppShell } from "@/components/app-shell";
-import AuditLog from "./(app)/audit/page";
+import Activity from "./(app)/activity/page";
 import ClusterPage from "./(app)/clusters/[name]/page";
-import Clusters from "./(app)/clusters/page";
-import Deployments from "./(app)/deployments/page";
-import Environments from "./(app)/environments/page";
+import Platform from "./(app)/platform/page";
 import Ownership from "./(app)/ownership/page";
 import Catalog from "./(app)/services/page";
 import ServicePage from "./(app)/services/[name]/page";
 import TemplatePage from "./(app)/templates/[name]/page";
-import Templates from "./(app)/templates/page";
 
 // Each page is rendered against an in-memory Forge API: the same clients and
 // the same messages as in the browser, without a network.
@@ -33,12 +32,13 @@ import Templates from "./(app)/templates/page";
 const nav = vi.hoisted(() => {
   const replace = vi.fn();
   // One router object for the whole run, as Next gives a component.
-  return { params: {} as Record<string, string>, replace, router: { replace, push: vi.fn() }, pathname: "/" };
+  return { params: {} as Record<string, string>, replace, router: { replace, push: vi.fn() }, pathname: "/", search: new URLSearchParams() };
 });
 vi.mock("next/navigation", () => ({
   useParams: () => nav.params,
   useRouter: () => nav.router,
   usePathname: () => nav.pathname,
+  useSearchParams: () => nav.search,
 }));
 
 const ago = (minutes: number) => timestampFromDate(new Date(Date.now() - minutes * 60_000));
@@ -300,7 +300,7 @@ describe("a service", () => {
     const failed = history.getByText("deploy.rollback").closest("li")!;
     expect(failed.textContent).toContain("showmino/payments");
     expect(within(failed).getByText("Failed").getAttribute("title")).toBe("nothing to roll back to");
-    expect(screen.getByRole("link", { name: "All activity of payments" }).getAttribute("href")).toBe("/audit?service=payments");
+    expect(screen.getByRole("link", { name: "All activity of payments" }).getAttribute("href")).toBe("/activity?view=everything&service=payments");
   });
 
   it("says so when the service does not exist", async () => {
@@ -353,7 +353,8 @@ describe("a service", () => {
 
 describe("deployments", () => {
   it("lists the running ones and the ones that ended, and filters them", async () => {
-    renderWithApi(<Deployments />, forge);
+    nav.search = new URLSearchParams("view=deploys");
+    renderWithApi(<Activity />, forge);
     const table = within(await screen.findByRole("table", { name: "Deployments" }));
     const running = (await table.findByRole("link", { name: "ledger" })).closest("tr")!;
     expect(within(running).getByText("5235eea")).toBeTruthy();
@@ -375,25 +376,6 @@ describe("deployments", () => {
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "failed" } });
     expect(screen.getByText("No deployments match this filter.")).toBeTruthy();
     expect(screen.getByTitle("Same action from the terminal").textContent).toContain("forge audit list --since 7d --failed");
-  });
-});
-
-describe("environments", () => {
-  it("sums up staging and production and lists every preview", async () => {
-    renderWithApi(<Environments />, forge);
-    const staging = within(await screen.findByRole("region", { name: "staging" }));
-    expect(staging.getByText("Healthy")).toBeTruthy();
-    const production = within(screen.getByRole("region", { name: "production" }));
-    expect(production.getByText("Degraded")).toBeTruthy();
-    expect(production.getByText(/Needs a look/).textContent).toContain("payments");
-
-    const previews = within(await screen.findByRole("table", { name: "Previews" }));
-    const pr42 = previews.getByText("pr-42").closest("tr")!;
-    expect(within(pr42).getByText("ends in 2 h")).toBeTruthy();
-    expect(within(pr42).getByText("Ready")).toBeTruthy();
-    expect(previews.getByText("other")).toBeTruthy();
-    // A reader sees no actions.
-    expect(previews.queryByRole("button", { name: "Extend pr-42" })).toBeNull();
   });
 });
 
@@ -455,7 +437,7 @@ describe("clusters", () => {
   };
 
   it("lists the cluster with its worst problem and how full it is", async () => {
-    renderWithApi(<Clusters />, clusters());
+    renderWithApi(asPage(ClustersView, "Platform"), clusters());
     const c = within((await screen.findByRole("link", { name: "default" })).closest("tr")!);
     expect(screen.getByRole("link", { name: "default" }).getAttribute("href")).toBe("/clusters/default");
     expect(c.getByText("Memory pressure on 1 node")).toBeTruthy();
@@ -499,7 +481,7 @@ describe("clusters", () => {
   });
 
   it("says what is wrong for someone who is not an admin", async () => {
-    renderWithApi(<Clusters />, (router) => {
+    renderWithApi(asPage(ClustersView, "Platform"), (router) => {
       forge(router);
       router.service(ClusterService, {
         listClusters: () => {
@@ -512,19 +494,6 @@ describe("clusters", () => {
 });
 
 describe("templates", () => {
-  it("lists the templates", async () => {
-    renderWithApi(<Templates />, forge);
-    expect((await screen.findByRole("link", { name: "nextjs" })).getAttribute("href")).toBe("/templates/nextjs");
-    const card = within(screen.getByRole("link", { name: "nextjs" }).closest("li")!);
-    expect(card.getByText("Next.js web app")).toBeTruthy();
-    expect(card.getByText(/v1\.3\.0 · platform/)).toBeTruthy();
-    expect(card.getByText("typescript")).toBeTruthy();
-    expect(card.getByText("No required inputs")).toBeTruthy();
-    // A reader cannot create, so the card offers them nothing to press.
-    expect(card.queryByRole("link", { name: /Use template/ })).toBeNull();
-    expect(screen.getByTitle("Same action from the terminal").textContent).toContain("forge template list");
-  });
-
   it("shows what one template asks for", async () => {
     nav.params = { name: "nextjs" };
     renderWithApi(<TemplatePage />, forge);
@@ -539,7 +508,7 @@ describe("templates", () => {
 
 describe("the audit log", () => {
   it("lists events, loads older ones and filters", async () => {
-    renderWithApi(<AuditLog />, forge);
+    renderWithApi(asPage(AuditView, "Activity"), forge);
     expect(await screen.findByText("deploy.promote")).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "payments" })[0].getAttribute("href")).toBe("/services/payments");
 
@@ -555,6 +524,69 @@ describe("the audit log", () => {
     fireEvent.change(screen.getByLabelText("Action"), { target: { value: "no.such" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     expect(await screen.findByText("No event matches these filters.")).toBeTruthy();
+  });
+});
+
+describe("activity", () => {
+  afterEach(() => {
+    nav.search = new URLSearchParams();
+  });
+
+  it("opens the view the address names, with the command that shows the same", async () => {
+    nav.search = new URLSearchParams("view=everything");
+    renderWithApi(<Activity />, forge);
+    expect(await screen.findByRole("heading", { level: 1, name: "Activity" })).toBeTruthy();
+    const views = within(screen.getByRole("navigation", { name: "Activity" }));
+    expect(views.getByRole("link", { name: "Everything" }).getAttribute("aria-current")).toBe("page");
+    expect(views.getByRole("link", { name: /Running/ }).getAttribute("href")).toBe("/activity?view=running");
+    expect(views.getByRole("link", { name: "Deploys" }).getAttribute("href")).toBe("/activity?view=deploys");
+    expect(screen.getByTitle("Same action from the terminal").textContent).toContain("forge audit list");
+  });
+
+  it("opens Deploys when the address names no view, or one it does not know", async () => {
+    nav.search = new URLSearchParams("view=nonsense");
+    renderWithApi(<Activity />, forge);
+    expect(await screen.findByRole("table", { name: "Deployments" })).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "Activity" })).getByRole("link", { name: "Deploys" }).getAttribute("aria-current")).toBe("page");
+  });
+});
+
+describe("platform", () => {
+  afterEach(() => {
+    nav.search = new URLSearchParams();
+  });
+
+  it("shows an admin the clusters first, and the rest as tabs", async () => {
+    renderWithApi(<Platform />, (router) => {
+      router.service(AuthService, authAs(ADMIN));
+      router.service(ClusterService, { listClusters: () => ({ clusters: [{ name: "clusters/default", nodes: [{ name: "w-1", condition: "Ready" }] }] }) });
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Platform" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "default" })).toBeTruthy();
+    const tabs = within(screen.getByRole("navigation", { name: "Platform" }));
+    expect(tabs.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Clusters", "/platform?tab=clusters"],
+      ["Rules", "/platform?tab=rules"],
+      ["Adoption", "/platform?tab=adoption"],
+      ["Approvals", "/platform?tab=approvals"],
+    ]);
+    expect(screen.getByTitle("Same action from the terminal").textContent).toContain("forge cluster list");
+  });
+
+  it("tells someone who is not an admin it is not theirs, and asks the API nothing more", async () => {
+    let asked = false;
+    renderWithApi(<Platform />, (router) => {
+      router.service(AuthService, authAs({ teams: ["payments"] }));
+      router.service(ClusterService, {
+        listClusters: () => {
+          asked = true;
+          return { clusters: [] };
+        },
+      });
+    });
+    expect(await screen.findByText(/Only Forge's admins work here/)).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Platform" })).toBeNull();
+    expect(asked).toBe(false);
   });
 });
 
@@ -575,7 +607,7 @@ describe("the frame around every page", () => {
     expect(screen.getByText("ana@example.com")).toBeTruthy();
     expect(screen.getByText("Reader")).toBeTruthy();
     // The rail counts the services beside the link, and marks where the reader is.
-    expect((await screen.findByRole("link", { name: "Catalog 2" })).getAttribute("aria-current")).toBeNull();
+    expect((await screen.findByRole("link", { name: "Services 2" })).getAttribute("aria-current")).toBeNull();
     expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(sessionStorage.getItem("forge.session")).toBeNull();
@@ -634,8 +666,10 @@ describe("the frame around every page", () => {
     expect(await screen.findByText(word)).toBeTruthy();
     // The rail starts as icons: the avatar says it on hover.
     expect(screen.getByTitle(`ana@example.com · ${word}`)).toBeTruthy();
-    // Only an admin sees the clusters.
-    expect(screen.queryByRole("link", { name: "Clusters" }) !== null).toBe(word === "Admin");
+    // Four places for everyone; only an admin sees Platform.
+    const menu = within(screen.getByRole("navigation", { name: "Main" }));
+    await waitFor(() => expect(menu.queryByRole("link", { name: "Platform" }) !== null).toBe(word === "Admin"));
+    expect(menu.getAllByRole("link").map((a) => a.textContent?.replace(/\d+$/, "").trim())).toEqual(["Home", "Services", "Activity", "Docs", ...(word === "Admin" ? ["Platform"] : [])]);
     // Whoever may create a service has the way to it on every page, beside the theme switch.
     if (word === "Reader") {
       await act(() => new Promise((r) => setTimeout(r, 0)));

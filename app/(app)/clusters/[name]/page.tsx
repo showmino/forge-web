@@ -46,7 +46,7 @@ export default function ClusterPage() {
         mono
         crumbs={
           <Crumbs>
-            <Link href="/clusters">Clusters</Link>
+            <Link href="/platform?tab=clusters">Clusters</Link>
             <span>/</span>
             <span>{id}</span>
           </Crumbs>

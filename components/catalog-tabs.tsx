@@ -27,9 +27,9 @@ export function CatalogTabs({ current }: { current: Tab }) {
       label="Catalog"
       tabs={[
         { label: "Services", href: "/services", icon: "box", count: services.data?.length, current: current === "services" },
-        { label: "Templates", href: "/templates", icon: "layers", count: templates.data?.length, current: current === "templates" },
+        { label: "Templates", href: "/create", icon: "layers", count: templates.data?.length, current: current === "templates" },
         { label: "Resources", href: "/resources", icon: "db", count: resources.data?.length, current: current === "resources" },
-        ...(admin ? [{ label: "Clusters", href: "/clusters", icon: "server" as const, count: clusters.data?.length, current: current === "clusters" }] : []),
+        ...(admin ? [{ label: "Clusters", href: "/platform?tab=clusters", icon: "server" as const, count: clusters.data?.length, current: current === "clusters" }] : []),
       ]}
     />
   );

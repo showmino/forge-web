@@ -6,7 +6,7 @@ import type { Attention } from "@/lib/overview";
 // Production runs of infrastructure repos that wait for the caller's team.
 // Only the members of the team that owns the service are told: an admin,
 // who may approve any run, hears only of their own teams' runs, as anyone
-// else (the owner's choice; the Approvals page still lists every run).
+// else (the owner's choice; Platform's Approvals still lists every run).
 // Whether the caller started a run, and so may not approve it themselves,
 // the dashboard cannot tell: it does not know their GitHub user. Hence
 // "your team's approval", not "yours".
@@ -23,8 +23,8 @@ export function waitingForTeam(approvals: Approval[], caller: Caller | undefined
     .sort((a, b) => Number(a.createTime?.seconds ?? 0) - Number(b.createTime?.seconds ?? 0));
 }
 
-// approvalAttention is one line of the Overview's "Needs attention" for each
-// waiting run.
+// approvalAttention is one line of Home's "Needs you" for each waiting run,
+// which Home approves or rejects in place.
 export function approvalAttention(waiting: Approval[], now = new Date()): Attention[] {
   return waiting.map((a) => {
     const service = a.service.replace(/^services\//, "");
@@ -36,7 +36,8 @@ export function approvalAttention(waiting: Approval[], now = new Date()): Attent
       subject: service,
       after: " waits for your team's approval",
       detail: `${shortCommit(a.commit)}, started by ${a.requestedBy || "unknown"}${asked}`,
-      href: "/approvals",
+      href: `/services/${encodeURIComponent(service)}`,
+      approval: a,
     };
   });
 }

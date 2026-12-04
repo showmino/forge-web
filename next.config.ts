@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { moved } from "./lib/redirects";
 
 // Standalone output: the image ships only .next/standalone, .next/static and public.
 const nextConfig: NextConfig = {
@@ -15,6 +16,10 @@ const nextConfig: NextConfig = {
         ],
       },
     ];
+  },
+  // The pages that moved into Activity, Platform and Home (lib/redirects.ts).
+  async redirects() {
+    return moved.map((m) => ({ ...m, permanent: false }));
   },
   // Forge's root filesystem is read-only; keep revalidated pages in memory instead of writing .next/server.
   experimental: { isrFlushToDisk: false },

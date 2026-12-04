@@ -4,7 +4,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useApi } from "@/components/providers";
-import { ErrorNote, Loading, PageHeader } from "@/components/ui/layout";
+import { ErrorNote, Loading, type ViewHeader } from "@/components/ui/layout";
 import { Card, CardNote, ct, ctd, cth, More, Stat, Stats } from "@/components/ui/portal";
 import type { AdoptionWeek } from "@/gen/forge/v1/audit_pb";
 import { Resource_State } from "@/gen/forge/v1/resource_pb";
@@ -14,7 +14,7 @@ import { change, selfServed, stuck } from "@/lib/adoption";
 // Adoption: is Forge being used, and where are teams getting stuck. The
 // numbers come from the audit log (GetAdoption); what is stuck from the
 // catalog, the teams and the resources.
-export default function Adoption() {
+export function AdoptionView({ header }: { header: ViewHeader }) {
   const api = useApi();
   const adoption = useQuery({ queryKey: ["adoption"], queryFn: () => api.audit.getAdoption({}) });
   const services = useQuery({ queryKey: ["services"], queryFn: () => listAllServices(api) });
@@ -36,7 +36,7 @@ export default function Adoption() {
 
   return (
     <>
-      <PageHeader title="Adoption" lead="Is Forge being used, and where are teams getting stuck?" cli="forge audit adoption" />
+      {header("forge audit adoption")}
       <div className="flex flex-col gap-4">
         {adoption.error ? <ErrorNote error={adoption.error} /> : null}
         <Stats label="The last 30 days">

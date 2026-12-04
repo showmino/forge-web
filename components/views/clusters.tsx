@@ -3,15 +3,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { useApi } from "@/components/providers";
 import { ExternalButton, NameLink } from "@/components/ui/button";
-import { CatalogTabs } from "@/components/catalog-tabs";
-import { ErrorNote, Loading, PageHeader, TableFrame, td, th, tr } from "@/components/ui/layout";
+import { ErrorNote, Loading, TableFrame, td, th, tr, type ViewHeader } from "@/components/ui/layout";
 import { Meter } from "@/components/ui/meter";
 import { StatusBadge } from "@/components/ui/status";
 import { clusterId } from "@/lib/api";
 import { clusterStatus, usage } from "@/lib/cluster";
 
 // The clusters Forge knows, and how much room each has left. Admins only.
-export default function Clusters() {
+// Shown on Platform, under Clusters.
+export function ClustersView({ header }: { header: ViewHeader }) {
   const api = useApi();
   const clusters = useQuery({
     queryKey: ["clusters"],
@@ -22,14 +22,7 @@ export default function Clusters() {
 
   return (
     <>
-      <PageHeader
-        title="Clusters"
-        lead="How much room each cluster has left: its nodes, their CPU, memory and disk in use now, and its volumes. Figures come from metrics-server and Prometheus and are at most a minute old."
-        cli="forge cluster list"
-      >
-        {grafana ? <ExternalButton href={grafana}>Open Grafana</ExternalButton> : null}
-      </PageHeader>
-      <CatalogTabs current="clusters" />
+      {header("forge cluster list", grafana ? <ExternalButton href={grafana}>Open Grafana</ExternalButton> : null)}
       {clusters.isPending ? (
         <Loading what="clusters" />
       ) : clusters.error ? (

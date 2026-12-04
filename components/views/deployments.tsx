@@ -2,17 +2,16 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useWaitingApprovals } from "@/components/app-shell";
 import { useApi } from "@/components/providers";
 import { ButtonLink, NameLink, TextLink } from "@/components/ui/button";
-import { ErrorNote, Loading, PageHeader } from "@/components/ui/layout";
+import { ErrorNote, Loading, type ViewHeader } from "@/components/ui/layout";
 import { MiniLine } from "@/components/ui/pipeline";
-import { btd, bth, Card, CardNote, Choose, ct, Find, FilterBar, Mark, PageTabs, Stat, Stats, wide } from "@/components/ui/portal";
+import { btd, bth, Card, CardNote, Choose, ct, Find, FilterBar, Mark, wide } from "@/components/ui/portal";
 import { EnvTag, StatusBadge, Tag } from "@/components/ui/status";
 import { listAuditSince, operationId } from "@/lib/api";
-import { type DeployFilter, type DeployRow, deployRows, durations, durationText, matchesDeploy, median, searchDeploys } from "@/lib/deployments";
+import { type DeployFilter, type DeployRow, deployRows, durations, durationText, searchDeploys } from "@/lib/deployments";
 import { timeAgo } from "@/lib/format";
-import { dayStats, recentDeploys, STAGES } from "@/lib/overview";
+import { recentDeploys, STAGES } from "@/lib/overview";
 import type { Status } from "@/lib/status";
 
 const WEEK_MS = 7 * 24 * 3600_000;
@@ -35,17 +34,16 @@ function command(f: DeployFilter): string {
 
 const envKind = (env: string) => (env === "production" ? "production" : env === "staging" ? "staging" : "preview");
 
-// Deployments: the day in four numbers, then every deploy, promotion and
-// rollback running now or ended in the last 7 days, with search and filters,
-// and the details of the one picked.
-export default function Deployments() {
+// The Deploys view of Activity: every deploy, promotion and rollback running
+// now or ended in the last 7 days, with search and filters, and the details
+// of the one picked.
+export function DeploymentsView({ header }: { header: ViewHeader }) {
   const api = useApi();
   const [query, setQuery] = useState("");
   const [service, setService] = useState("all");
   const [env, setEnv] = useState("all");
   const [state, setState] = useState<DeployFilter>("all");
   const [picked, setPicked] = useState<string | null>(null);
-  const waiting = useWaitingApprovals();
 
   const running = useQuery({
     queryKey: ["operations", "running"],
@@ -57,56 +55,21 @@ export default function Deployments() {
 
   const rows = useMemo(() => deployRows(running.data ?? [], recentDeploys(audit.data ?? [])), [running.data, audit.data]);
   const took = useMemo(() => durations(audit.data ?? []), [audit.data]);
-  const day = useMemo(() => dayStats(audit.data ?? []), [audit.data]);
   const shown = searchDeploys(rows, { query, service, env, state });
   const selected = shown.find((r) => r.key === picked) ?? shown[0];
   const services = [...new Set(rows.map((r) => r.service))].sort();
-  const live = rows.filter((r) => matchesDeploy(r, "running")).length;
-  const okPct = day.finished ? Math.round((100 * (day.finished - day.failed)) / day.finished) : 100;
   const argo = (r: DeployRow) => deployments.data?.find((d) => d.name === `deployments/${r.service}/${r.env}`)?.argoUrl;
 
   return (
     <>
-      <PageHeader
-        title="Deployments"
-        lead="Build and deploy changes across your environments. Argo CD syncs each one; a deploy that does not become healthy fails."
-        cli={command(state)}
-      />
+      {header(command(state))}
       <div className="flex flex-col gap-4">
-        <PageTabs
-          label="Deployments"
-          tabs={[
-            { label: "Activity", href: "/deployments", current: true },
-            { label: "Approvals", href: "/approvals", count: waiting.length || undefined },
-            { label: "Operations", href: "/operations" },
-            { label: "History", href: "/audit" },
-          ]}
-        />
-
         {audit.isPending ? (
           <Loading what="deployments" />
         ) : audit.error ? (
           <ErrorNote error={audit.error} />
         ) : (
           <>
-            <Stats label="Today">
-              <Stat icon="rocket" label="Deployments today" value={day.started} chip={live ? `${live} running` : undefined} tone="progress" />
-              <Stat
-                icon="gauge"
-                label="Success rate"
-                value={
-                  <>
-                    {okPct}
-                    <small className="ml-px text-[16px] font-semibold">%</small>
-                  </>
-                }
-                chip={`${day.finished - day.failed} of ${day.finished} finished`}
-                tone={okPct >= 90 ? "success" : okPct >= 70 ? "warning" : "danger"}
-              />
-              <Stat icon="pulse" label="Median duration" value={durationText(median(rows, took))} chip="successful deploys" />
-              <Stat icon="bell" label="Failed deployments" value={day.failed} chip={day.failed ? "today" : "none today"} tone={day.failed ? "danger" : "success"} />
-            </Stats>
-
             <FilterBar label="Filter deployments">
               <Find label="Search deployments…" value={query} onChange={setQuery} />
               <Choose label="Service" value={service} onChange={setService} options={[["all", "All"], ...services.map((s): [string, string] => [s, s])]} />

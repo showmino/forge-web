@@ -3,52 +3,38 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { usePermissions, useRole, useWaitingApprovals } from "@/components/app-shell";
+import { PreviewActions } from "@/components/preview-actions";
 import { useApi } from "@/components/providers";
-import { ExtendDialog } from "@/components/service-actions";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { DestroyDialog, ExtendDialog } from "@/components/service-actions";
+import { Button, ButtonLink, NameLink } from "@/components/ui/button";
 import { ErrorNote, Loading } from "@/components/ui/layout";
-import {
-  Activities,
-  type Activity,
-  Card,
-  CardNote,
-  Chip,
-  ct,
-  ctd,
-  cth,
-  Health,
-  LinkList,
-  Mark,
-  type Need,
-  Needs,
-  ServiceName,
-  Stat,
-  StatusLines,
-  Stats,
-  wide,
-} from "@/components/ui/portal";
+import { Card, CardNote, Chip, ct, ctd, cth, Mark, type Need, Needs, ServiceName, wide } from "@/components/ui/portal";
 import { StatusBadge } from "@/components/ui/status";
+import { Decide } from "@/components/views/approvals";
+import type { Approval } from "@/gen/forge/v1/approval_pb";
 import type { Environment } from "@/gen/forge/v1/environment_pb";
-import { lastDay, listAllServices, serviceId } from "@/lib/api";
+import { environmentId, lastDay, listAllServices, operationId, serviceId } from "@/lib/api";
 import { approvalAttention } from "@/lib/approvals";
-import { type CatalogRow, catalogRows, newThisWeek } from "@/lib/catalog";
-import { clusterStatus } from "@/lib/cluster";
-import { timeAgo } from "@/lib/format";
-import { attention, type Attention, board, type BoardRow, dayStats, expiringSoon, recentDeploys, type RecentDeploy } from "@/lib/overview";
-import type { Tone } from "@/lib/status";
+import { type CatalogRow, catalogRows } from "@/lib/catalog";
+import { previewLife } from "@/lib/environments";
+import { attention, type Attention, recentDeploys } from "@/lib/overview";
+import { operationStatus, operationTitle } from "@/lib/status";
 
 const mono = "font-mono text-[0.92em] font-medium";
 
-// Home: what Forge is for and the actions the person may take, four
-// numbers, the services they care about and what needs them, then activity,
-// the platform's status and where to go next. What each card holds depends
-// on the person's role: an admin sees all of Forge, a team member their
-// team's services, a reader everything but the actions.
+type Open = { kind: "extend" | "destroy"; environment: Environment } | { kind: "decide"; approval: Approval; approve: boolean };
+
+// Home answers one question: what needs me? First what needs the person (an
+// approval their team decides, a deploy that failed, a preview about to end),
+// then the services they care about, what is running now and the previews.
+// What each part holds depends on the person's role: a team member sees their
+// team's, an admin and a reader all of Forge, a reader without the actions.
+// Everything else has its own place: Services, Activity, Docs, Platform.
 export default function Home() {
   const api = useApi();
   const queries = useQueryClient();
   const role = useRole();
-  const [extending, setExtending] = useState<Environment | null>(null);
+  const [open, setOpen] = useState<Open | null>(null);
 
   const status = useQuery({ queryKey: ["status"], queryFn: () => api.auth.getStatus({}), staleTime: 5 * 60_000 });
   const services = useQuery({ queryKey: ["services"], queryFn: () => listAllServices(api) });
@@ -67,162 +53,128 @@ export default function Home() {
     queryFn: () => api.operations.listOperations({ running: true }).then((r) => r.operations),
     refetchInterval: 5_000,
   });
+  // The last day of the audit log says which deploys failed and were not fixed since.
   const audit = useQuery({ queryKey: ["audit", "last-day"], queryFn: () => lastDay(api), refetchInterval: 30_000 });
-  const clusters = useQuery({
-    queryKey: ["clusters"],
-    queryFn: () => api.clusters.listClusters({}).then((r) => r.clusters),
-    refetchInterval: 60_000,
-    retry: false,
-  });
   const waiting = useWaitingApprovals();
-  const canCreate = usePermissions().can("service.create");
 
   const teams = useMemo(() => status.data?.teams ?? [], [status.data]);
   const rows = useMemo(() => catalogRows(services.data ?? [], deployments.data ?? []), [services.data, deployments.data]);
   const mine = useMemo(() => rows.filter((r) => teams.includes(r.team)), [rows, teams]);
+  const own = useMemo(() => new Set(mine.map((r) => r.id)), [mine]);
   const recent = useMemo(() => recentDeploys(audit.data ?? []), [audit.data]);
-  const day = useMemo(() => dayStats(audit.data ?? []), [audit.data]);
-  const boards = useMemo(() => (deployments.data ? board(deployments.data, services.data?.length) : undefined), [deployments.data, services.data]);
   const needs = useMemo(() => {
     const all = [...approvalAttention(waiting), ...attention(deployments.data ?? [], environments.data ?? [], recent)];
     // A team member sees what is wrong with their team's services; an admin and a reader all of it.
     if (role !== "Team") return all;
-    const own = new Set(mine.map((r) => r.id));
-    return all.filter((a) => a.key.startsWith("approval-") || own.has(a.subject) || (a.extend && own.has(serviceId(a.extend.service))));
-  }, [waiting, deployments.data, environments.data, recent, role, mine]);
+    return all.filter((a) => a.approval || own.has(a.subject) || (a.extend && own.has(serviceId(a.extend.service))));
+  }, [waiting, deployments.data, environments.data, recent, role, own]);
+  const previews = useMemo(
+    () => (environments.data ?? []).filter((e) => role !== "Team" || own.has(serviceId(e.service))),
+    [environments.data, role, own],
+  );
 
-  const broken = services.error ?? deployments.error;
+  // What could not be read; the rest still shows. Without the audit log, Home cannot tell which deploys failed.
+  const broken = services.error ?? deployments.error ?? audit.error;
   const loading = services.isPending || deployments.isPending;
-  const team = teams[0];
-  const okPct = day.finished ? Math.round((100 * (day.finished - day.failed)) / day.finished) : 100;
-  const fresh = newThisWeek(services.data ?? []);
-  const prod = boards?.find((b) => b.env === "production");
-  const shown = role === "Team" ? mine : rows.slice(0, 6);
+  const shown = role === "Team" ? mine : rows.slice(0, 8);
+  const close = () => setOpen(null);
+  const onPreview = () => {
+    close();
+    void queries.invalidateQueries({ queryKey: ["environments"] });
+  };
 
   return (
-    <div className="flex flex-col">
-      <Hero role={role} canCreate={canCreate} team={team} org={status.data?.organizationDisplayName} />
+    <div className="flex flex-col gap-6">
+      <Hero role={role} team={teams[0]} org={status.data?.organizationDisplayName} calm={!loading && needs.length === 0} />
 
-      <div className="mt-6 flex flex-col gap-4">
-        <Stats label="At a glance">
-          {role === "Team" ? (
-            <Stat icon="box" label="Your team's services" value={services.data ? mine.length : "…"} chip={services.data ? `of ${rows.length}` : undefined} />
+      {broken ? <ErrorNote error={broken} /> : null}
+
+      {needs.length > 0 ? (
+        <Card icon="bell" title={role === "Reader" ? "Problems right now" : "Needs you"}>
+          {role === "Reader" ? <CardNote top>Their owners are on it. You can follow along, but not change anything.</CardNote> : null}
+          <Needs label="Needs attention" max={6} items={needs.map((a) => needOf(a, setOpen))} />
+        </Card>
+      ) : null}
+
+      <div className="grid grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] items-start gap-4 max-[1100px]:grid-cols-1">
+        <Card icon="box" title={role === "Team" ? "Your team's services" : "Services that need a look first"} more={{ href: "/services", label: "All services" }}>
+          {loading ? (
+            <Loading what="services" />
+          ) : shown.length === 0 ? (
+            <CardNote>{role === "Team" ? "Your team has no services yet." : "No services yet."}</CardNote>
           ) : (
-            <Stat icon="box" label="Services" value={services.data ? rows.length : "…"} chip={fresh ? `+${fresh} this week` : undefined} tone="success" />
+            <ServiceTable rows={shown} />
           )}
-          <Stat
-            icon="ship"
-            label="Deploys today"
-            value={audit.data ? day.started : "…"}
-            chip={audit.data ? `${okPct}% success` : undefined}
-            tone={okPct >= 90 ? "success" : okPct >= 70 ? "warning" : "danger"}
-          />
-          <Stat
-            icon="bell"
-            label={role === "Admin" ? "Need a decision" : role === "Team" ? "Need you" : "Open problems"}
-            value={loading ? "…" : needs.length}
-            chip={loading ? undefined : needs.length ? (waiting.length ? `${waiting.length} approval${waiting.length === 1 ? "" : "s"}` : "See below") : "All clear"}
-            tone={needs.length ? "warning" : "success"}
-          />
-          <ProductionStat row={prod} />
-        </Stats>
+        </Card>
 
-        {broken ? <ErrorNote error={broken} /> : null}
-
-        {/* With nothing that needs the person, the services have the row to themselves. */}
-        <div className={needs.length > 0 ? "grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-4 max-[980px]:grid-cols-1" : "grid gap-4"}>
-          <Card icon="box" title={role === "Team" ? "Your services" : "Services that need a look first"} more={{ href: "/services", label: "View catalog" }}>
-            {loading ? (
-              <Loading what="services" />
-            ) : shown.length === 0 ? (
-              <CardNote>{role === "Team" ? "Your team has no services yet." : "No services yet."}</CardNote>
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card icon="pulse" title="Running now" more={{ href: "/activity?view=running", label: "Activity" }}>
+            {running.error ? (
+              <ErrorNote error={running.error} />
+            ) : running.isPending ? (
+              <Loading what="running work" />
+            ) : running.data.length === 0 ? (
+              <CardNote>Nothing is running.</CardNote>
             ) : (
-              <ServiceTable rows={shown} />
+              <ul aria-label="Running now" className="m-0 list-none p-0">
+                {running.data.slice(0, 5).map((op) => (
+                  <li key={op.name} className="flex items-center justify-between gap-3 border-b border-line py-2.5 text-[13.5px] last:border-b-0">
+                    <NameLink href={`/operations/${operationId(op.name)}`}>{operationTitle(op)}</NameLink>
+                    <StatusBadge status={operationStatus(op)} />
+                  </li>
+                ))}
+              </ul>
             )}
           </Card>
-          {needs.length > 0 ? (
-            <Card icon="bell" title={role === "Admin" ? "Needs a decision" : role === "Team" ? "Needs you" : "Problems right now"} more={waiting.length ? { href: "/approvals", label: "Approvals" } : undefined}>
-              {role === "Reader" ? <CardNote top>Their owners are on it. You can follow along, but not change anything.</CardNote> : null}
-              <Needs label="Needs attention" max={5} items={needs.map((a) => needOf(a, setExtending))} />
-            </Card>
-          ) : null}
-        </div>
 
-        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 max-[1200px]:grid-cols-2 max-[1200px]:[&>*:first-child]:col-span-2 max-[700px]:grid-cols-1 max-[700px]:[&>*:first-child]:col-span-1">
-          <Card icon="pulse" title={role === "Team" ? "Your team's activity" : "Recent activity"} more={{ href: "/deployments", label: "View all" }}>
-            {audit.error ? (
-              <ErrorNote error={audit.error} />
-            ) : audit.isPending ? (
-              <Loading what="recent deploys" />
+          <Card icon="layers" title={role === "Team" ? "Your team's previews" : "Previews"}>
+            {environments.error ? (
+              <ErrorNote error={environments.error} />
+            ) : environments.isPending ? (
+              <Loading what="previews" />
+            ) : previews.length === 0 ? (
+              <CardNote>No preview is open. Start one from a service&apos;s page.</CardNote>
             ) : (
-              <Activities
-                label="Recent deploys"
-                empty="No deploy has ended in the last 24 hours."
-                items={(role === "Team" ? recent.filter((r) => mine.some((m) => m.id === r.service)) : recent).slice(0, 5).map(activityOf)}
-              />
+              <ul aria-label="Previews" className="m-0 list-none p-0">
+                {previews.map((e) => {
+                  const svc = serviceId(e.service);
+                  const life = previewLife(e);
+                  return (
+                    <li key={e.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2.5 text-[13.5px] last:border-b-0">
+                      <div className="min-w-0 flex-1">
+                        <NameLink href={`/services/${encodeURIComponent(svc)}`}>{svc}</NameLink>{" "}
+                        <span className="font-mono text-[12.5px] text-fg-2">{environmentId(e.name)}</span>
+                        <div className={`text-[12.5px] ${life?.soon ? "text-warn-fg" : "text-fg-3"}`}>{life ? life.words : e.creator ? `by ${e.creator}` : ""}</div>
+                      </div>
+                      <span className="inline-flex gap-1">
+                        <PreviewActions
+                          environment={e}
+                          onExtend={(environment) => setOpen({ kind: "extend", environment })}
+                          onDestroy={(environment) => setOpen({ kind: "destroy", environment })}
+                        />
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
-          </Card>
-          <Card icon="gauge" title="Platform status" more={{ href: "/environments", label: "View status" }}>
-            <StatusLines
-              label="Platform status"
-              items={[
-                envLine("Production", prod),
-                envLine("Staging", boards?.find((b) => b.env === "staging")),
-                {
-                  label: "Previews",
-                  href: "/environments",
-                  ...(environments.data
-                    ? expiringSoon(environments.data) > 0
-                      ? { tone: "warning" as Tone, word: `${environments.data.length} live, ${expiringSoon(environments.data)} ending soon` }
-                      : { tone: "success" as Tone, word: `${environments.data.length} live` }
-                    : { tone: "neutral" as Tone, word: "…" }),
-                },
-                {
-                  label: "Deploy pipeline",
-                  href: "/operations",
-                  ...(running.data?.length ? { tone: "progress" as Tone, word: `${running.data.length} running` } : { tone: "success" as Tone, word: "Operational" }),
-                },
-                ...(clusters.data && clusters.data.length > 0 ? [clusterLine(clusters.data.filter((c) => clusterStatus(c).tone !== "success").length)] : []),
-              ]}
-            />
-          </Card>
-          <Card icon="link" title="Quick links">
-            <LinkList
-              label="Quick links"
-              items={[
-                { href: "/templates", icon: "layers", title: "Service templates", sub: "Starters for APIs, web apps and infrastructure" },
-                { href: "/docs", icon: "book", title: "TechDocs", sub: "Guides, standards and runbooks" },
-                role === "Admin"
-                  ? { href: "/approvals", icon: "flag", title: "Approvals", sub: "Production runs that wait for a team" }
-                  : { href: "https://forgegate.io/docs/install-and-login", icon: "term", title: "Forge CLI", sub: "Install it and log in", external: true },
-                { href: "/ownership", icon: "help", title: "Support", sub: "Find the team that owns something" },
-              ]}
-            />
           </Card>
         </div>
       </div>
 
-      {extending ? (
-        <ExtendDialog
-          environment={extending}
-          onClose={() => setExtending(null)}
-          onStarted={() => {
-            setExtending(null);
-            void queries.invalidateQueries({ queryKey: ["environments"] });
-          }}
-        />
-      ) : null}
+      {open?.kind === "extend" ? <ExtendDialog environment={open.environment} onClose={close} onStarted={onPreview} /> : null}
+      {open?.kind === "destroy" ? <DestroyDialog environment={open.environment} onClose={close} onStarted={onPreview} /> : null}
+      {open?.kind === "decide" ? <Decide approval={open.approval} approve={open.approve} onClose={close} /> : null}
     </div>
   );
 }
 
 type Role = ReturnType<typeof useRole>;
 
-// Hero says what Forge is for, with the actions the person's role allows. It
-// is titled after the GitHub organization the Forge serves, when the API
-// names one.
-function Hero({ role, canCreate, team, org }: { role: Role; canCreate: boolean; team: string | undefined; org: string | undefined }) {
-  const big = "!px-[18px] !py-2.5 !text-[14.5px] gap-2.5";
+// Hero is the title, titled after the GitHub organization the Forge serves
+// when the API names one, and what the person's role lets them do. calm says
+// nothing needs them, so the page can say so instead of showing an empty list.
+function Hero({ role, team, org, calm }: { role: Role; team: string | undefined; org: string | undefined; calm: boolean }) {
   return (
     <section aria-labelledby="home-title" className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-6 pt-1 max-[980px]:grid-cols-1">
       <div>
@@ -236,40 +188,10 @@ function Hero({ role, canCreate, team, org }: { role: Role; canCreate: boolean; 
           {org ? `${org} Developer Platform` : "Internal Developer Platform"}
         </h1>
         <p className="mt-3 mb-0 max-w-[62ch] text-[16px] text-fg-2 max-[700px]:text-[15px]">
-          Build, deploy and run services on Forge. Self-serve templates, previews and guardrails for shipping safely.
-        </p>
-        <div className="mt-[22px] flex flex-wrap gap-3 max-[700px]:[&>*]:flex-[1_1_calc(50%-6px)] max-[700px]:[&>*]:justify-center max-[700px]:[&>*:first-child]:basis-full">
-          {canCreate ? (
-            <ButtonLink kind="primary" href="/create" className={big}>
-              <Mark name="rocket" />
-              Create a service
-            </ButtonLink>
-          ) : null}
-          {role !== "Reader" ? (
-            <ButtonLink href="/deployments" className={big}>
-              <span className="text-fg-2">
-                <Mark name="play" />
-              </span>
-              Deploy a change
-            </ButtonLink>
-          ) : null}
-          <ButtonLink href="/templates" className={big}>
-            <span className="text-fg-2">
-              <Mark name="layers" />
-            </span>
-            {role === "Reader" ? "Browse templates" : "Open a template"}
-          </ButtonLink>
-          <ButtonLink href="/docs" className={big}>
-            <span className="text-fg-2">
-              <Mark name="book" />
-            </span>
-            Read the docs
-          </ButtonLink>
-        </div>
-        <p className="mt-3.5 mb-0 text-[13px] text-fg-3">
+          {calm ? "Nothing needs you right now." : "Here is what needs you first."}{" "}
           {role === "Admin" ? (
             <>
-              As an <b>admin</b>, you can approve, create for any team and manage clusters.
+              As an <b>admin</b>, you can approve any run and change Forge&apos;s rules under Platform.
             </>
           ) : role === "Team" ? (
             <>
@@ -277,7 +199,7 @@ function Hero({ role, canCreate, team, org }: { role: Role; canCreate: boolean; 
             </>
           ) : (
             <>
-              As a <b>reader</b>, you can view services, deploys and logs. Ask an admin to add you to a team to ship your own.
+              As a <b>reader</b>, you can look at everything. Ask an admin to add you to a team to ship your own.
             </>
           )}
         </p>
@@ -290,46 +212,18 @@ function Hero({ role, canCreate, team, org }: { role: Role; canCreate: boolean; 
 // HeroArt is the stacked blocks of Forge's mark on a dotted ground. Decorative only.
 function HeroArt() {
   return (
-    <svg viewBox="0 0 260 170" aria-hidden="true" className="h-[170px] w-[260px] text-fg-3 max-[980px]:hidden">
+    <svg viewBox="0 0 260 130" aria-hidden="true" className="h-[130px] w-[260px] text-fg-3 max-[980px]:hidden">
       <defs>
         <pattern id="home-dots" width="12" height="12" patternUnits="userSpaceOnUse">
           <circle cx="1.5" cy="1.5" r="1.2" fill="currentColor" opacity=".18" />
         </pattern>
       </defs>
-      <rect x="0" y="10" width="260" height="150" fill="url(#home-dots)" />
-      <rect x="70" y="40" width="130" height="28" rx="5" fill="var(--line-strong)" />
-      <rect x="70" y="76" width="86" height="28" rx="5" fill="var(--line-strong)" opacity=".8" />
-      <rect x="70" y="112" width="46" height="28" rx="5" fill="var(--ember)" />
+      <rect x="0" y="0" width="260" height="130" fill="url(#home-dots)" />
+      <rect x="70" y="20" width="130" height="26" rx="5" fill="var(--line-strong)" />
+      <rect x="70" y="53" width="86" height="26" rx="5" fill="var(--line-strong)" opacity=".8" />
+      <rect x="70" y="86" width="46" height="26" rx="5" fill="var(--ember)" />
     </svg>
   );
-}
-
-function ProductionStat({ row }: { row: BoardRow | undefined }) {
-  const [tone, word]: [Tone, string] = !row
-    ? ["neutral", "…"]
-    : row.running === 0
-      ? ["neutral", "Not deployed"]
-      : row.unhealthy
-        ? ["danger", `${row.unhealthy} unhealthy`]
-        : row.outOfSync
-          ? ["warning", `${row.outOfSync} out of sync`]
-          : ["success", "Healthy"];
-  return <Stat icon="shield" label="Production" value={<Health tone={tone}>{word}</Health>} />;
-}
-
-function envLine(label: string, row: BoardRow | undefined): { label: string; href: string; tone: Tone; word: string } {
-  const href = "/environments";
-  if (!row) return { label, href, tone: "neutral", word: "…" };
-  if (row.unhealthy) return { label, href, tone: "danger", word: `${row.unhealthy} unhealthy` };
-  if (row.outOfSync) return { label, href, tone: "warning", word: `${row.outOfSync} out of sync` };
-  if (row.running === 0) return { label, href, tone: "neutral", word: "Nothing deployed" };
-  return { label, href, tone: "success", word: "Operational" };
-}
-
-function clusterLine(needLook: number): { label: string; href: string; tone: Tone; word: string } {
-  return needLook
-    ? { label: "Clusters", href: "/clusters", tone: "warning", word: `${needLook} need${needLook === 1 ? "s" : ""} a look` }
-    : { label: "Clusters", href: "/clusters", tone: "success", word: "Operational" };
 }
 
 // ServiceTable is the home page's short list of services: where each hurts most.
@@ -367,7 +261,7 @@ function ServiceTable({ rows }: { rows: CatalogRow[] }) {
 }
 
 // needOf turns an attention item into a line of the "Needs you" card.
-function needOf(a: Attention, extend: (e: Environment) => void): Need {
+function needOf(a: Attention, open: (o: Open) => void): Need {
   return {
     key: a.key,
     tone: a.tone === "danger" ? "bad" : "warn",
@@ -379,16 +273,34 @@ function needOf(a: Attention, extend: (e: Environment) => void): Need {
       </>
     ),
     why: a.detail,
-    action: <NeedAction item={a} onExtend={extend} />,
+    action: <NeedAction item={a} open={open} />,
   };
 }
 
-function NeedAction({ item, onExtend }: { item: Attention; onExtend: (e: Environment) => void }) {
-  // Only a preview is extended from here; its service decides who may.
-  const canExtend = usePermissions(item.extend ? serviceId(item.extend.service) : undefined).can("environment.extend");
-  if (item.extend && canExtend) {
+// NeedAction is what to do about one line: decide an approval, extend a
+// preview, or open what failed. An approval is listed only to the team that
+// decides it (useWaitingApprovals), so it always offers both; whether this
+// person may (not the one who started the run) is the API's to say. A preview
+// is extended only by who its service allows.
+function NeedAction({ item, open }: { item: Attention; open: (o: Open) => void }) {
+  const { can } = usePermissions(item.extend ? serviceId(item.extend.service) : undefined);
+  if (item.approval) {
+    const approval = item.approval;
     return (
-      <Button size="sm" onClick={() => onExtend(item.extend!)} aria-label={`Extend ${item.subject}`}>
+      <>
+        <Button size="sm" onClick={() => open({ kind: "decide", approval, approve: false })} aria-label={`Reject production of ${item.subject}`}>
+          Reject
+        </Button>
+        <Button size="sm" kind="primary" onClick={() => open({ kind: "decide", approval, approve: true })} aria-label={`Approve production of ${item.subject}`}>
+          Approve
+        </Button>
+      </>
+    );
+  }
+  if (item.extend && can("environment.extend")) {
+    const environment = item.extend;
+    return (
+      <Button size="sm" onClick={() => open({ kind: "extend", environment })} aria-label={`Extend ${item.subject}`}>
         Extend
       </Button>
     );
@@ -398,22 +310,4 @@ function NeedAction({ item, onExtend }: { item: Attention; onExtend: (e: Environ
       Open
     </ButtonLink>
   );
-}
-
-const verb = { deploy: "Deployed", promote: "Promoted", rollback: "Rolled back" };
-
-function activityOf(r: RecentDeploy): Activity {
-  const failed = r.pipeline.state === "failed";
-  return {
-    key: r.key,
-    tone: failed ? "bad" : r.pipeline.state === "succeeded" ? "ok" : "run",
-    ref: r.ref,
-    text: (
-      <>
-        {failed ? "Failed " : `${verb[r.kind]} `}
-        <span className="font-mono text-[0.95em]">{r.service}</span> <span className="text-fg-3">→ {r.env}</span>
-      </>
-    ),
-    when: r.time ? timeAgo(r.time) : "",
-  };
 }

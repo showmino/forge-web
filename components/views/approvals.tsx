@@ -8,7 +8,7 @@ import { useApi } from "@/components/providers";
 import { Button, ExternalButton, NameLink } from "@/components/ui/button";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Field, inputClass } from "@/components/ui/field";
-import { Empty, ErrorNote, Loading, PageHeader, Section, TableFrame, td, th, tr } from "@/components/ui/layout";
+import { Empty, ErrorNote, Loading, Section, TableFrame, td, th, tr, type ViewHeader } from "@/components/ui/layout";
 import { StatusBadge } from "@/components/ui/status";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
@@ -17,13 +17,14 @@ import { approvalId, isCode } from "@/lib/api";
 import { shortCommit, when } from "@/lib/format";
 import { approvalStatus } from "@/lib/status";
 
-// The production runs of infrastructure repos: they wait here for an
-// approval by someone of the owning team other than who started them. The
-// API decides who may approve; this page only asks.
+// The production runs of infrastructure repos: they wait for an approval by
+// someone of the owning team other than who started them. A team decides its
+// own from Home; this view, on Platform, lists every run, as an admin may
+// decide any. The API decides who may approve; the dashboard only asks.
 
 type View = "waiting" | "all";
 
-export default function Approvals() {
+export function ApprovalsView({ header }: { header: ViewHeader }) {
   const api = useApi();
   const [view, setView] = useState<View>("waiting");
   const [deciding, setDeciding] = useState<{ approval: Approval; approve: boolean } | null>(null);
@@ -36,11 +37,7 @@ export default function Approvals() {
 
   return (
     <>
-      <PageHeader
-        title="Approvals"
-        lead="Production runs of infrastructure repos wait here. Someone of the owning team approves them, but not the person who pushed the commit or started the run; Forge then starts the run, which deploys that commit."
-        cli="forge approval list --state pending"
-      />
+      {header(view === "waiting" ? "forge approval list --state pending" : "forge approval list")}
       <Tabs
         label="Approvals"
         tabs={[
@@ -129,7 +126,7 @@ export default function Approvals() {
 }
 
 // Decide approves or rejects one approval, with a reason for the audit log.
-function Decide({ approval, approve, onClose }: { approval: Approval; approve: boolean; onClose: () => void }) {
+export function Decide({ approval, approve, onClose }: { approval: Approval; approve: boolean; onClose: () => void }) {
   const api = useApi();
   const queries = useQueryClient();
   const toast = useToast();

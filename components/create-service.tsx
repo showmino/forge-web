@@ -1032,7 +1032,7 @@ export function CreateService({ initial, fixed }: { initial?: string | null; fix
         crumbs={
           fixed ? (
             <Crumbs>
-              <Link href="/templates">Templates</Link>
+              <Link href="/create">Create</Link>
               <span>/</span>
               <Link href={`/templates/${fixed}`}>{fixed}</Link>
             </Crumbs>

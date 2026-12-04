@@ -44,7 +44,8 @@ describe("waitingForTeam", () => {
 
 describe("approvalAttention", () => {
   it("is one line per run, naming the commit and who started it", () => {
-    expect(approvalAttention([approval({})], now)).toEqual([
+    const a = approval({});
+    expect(approvalAttention([a], now)).toEqual([
       {
         key: "approval-approvals/apr_1",
         tone: "warning",
@@ -52,7 +53,8 @@ describe("approvalAttention", () => {
         subject: "infra-network",
         after: " waits for your team's approval",
         detail: "18b1232, started by ana, 5 min ago",
-        href: "/approvals",
+        href: "/services/infra-network",
+        approval: a,
       },
     ]);
   });
