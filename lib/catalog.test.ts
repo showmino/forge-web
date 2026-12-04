@@ -3,7 +3,9 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 import { ServiceSchema } from "@/gen/forge/v1/catalog_pb";
 import { Deployment_Health, Deployment_SyncStatus, DeploymentSchema } from "@/gen/forge/v1/deploy_pb";
-import { catalogRows, filterRows, teamsOf, tierStatus } from "./catalog";
+import { Resource_State, ResourceSchema } from "@/gen/forge/v1/resource_pb";
+import { TeamSchema } from "@/gen/forge/v1/team_pb";
+import { catalogRows, filterRows, teamsOf, tierStatus, withOwnersAndResources } from "./catalog";
 
 const NOW = new Date(2026, 10, 9, 15, 0, 0);
 const ago = (minutes: number) => timestampFromDate(new Date(NOW.getTime() - minutes * 60_000));
@@ -73,5 +75,43 @@ describe("the catalog's rows", () => {
 
   it("lists the owning teams once each", () => {
     expect(teamsOf(services)).toEqual(["billing", "commerce", "discovery", "growth"]);
+  });
+});
+
+describe("who owns each service, and what it runs on", () => {
+  const services = [svc("ledger", "billing"), svc("payments", "billing"), svc("orphan", ""), svc("legacy", "old-team")];
+  const teams = [create(TeamSchema, { name: "teams/billing" })];
+  const res = (service: string, name: string, over: object = {}) =>
+    create(ResourceSchema, { name: `resources/${service}/staging/${name}`, service: `services/${service}`, state: Resource_State.READY, health: { phase: "ok", readyInstances: 1, instances: 1 }, ...over });
+  const resources = [res("ledger", "db"), res("ledger", "cache"), res("payments", "db", { state: Resource_State.FAILED })];
+  const rows = withOwnersAndResources(catalogRows(services, [], NOW), teams, resources);
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  const all = { query: "", team: "all", status: "all" as const };
+
+  it("says a service has no owner when it names no team, or one not on GitHub", () => {
+    expect(rows.filter((r) => r.noOwner).map((r) => r.id).sort()).toEqual(["legacy", "orphan"]);
+    expect(filterRows(rows, { ...all, team: "none" }).map((r) => r.id).sort()).toEqual(["legacy", "orphan"]);
+  });
+
+  it("counts only a missing team when the teams cannot be read", () => {
+    const blind = withOwnersAndResources(catalogRows(services, [], NOW), null, resources);
+    expect(blind.filter((r) => r.noOwner).map((r) => r.id)).toEqual(["orphan"]);
+  });
+
+  it("counts each service's resources and names the worst", () => {
+    expect(by.ledger.resources).toEqual({ count: 2, status: { tone: "success", word: "Healthy" } });
+    expect(by.payments.resources).toEqual({ count: 1, status: { tone: "danger", word: "Failed" } });
+    expect(by.orphan.resources).toEqual({ count: 0, status: undefined });
+  });
+
+  it("filters by resources: any, or any that needs a look", () => {
+    expect(filterRows(rows, { ...all, resources: "with" }).map((r) => r.id).sort()).toEqual(["ledger", "payments"]);
+    expect(filterRows(rows, { ...all, resources: "attention" }).map((r) => r.id)).toEqual(["payments"]);
+  });
+
+  it("leaves the resources unknown when they could not be read", () => {
+    const none = withOwnersAndResources(catalogRows(services, [], NOW), teams, undefined);
+    expect(none[0].resources).toBeUndefined();
+    expect(filterRows(none, { ...all, resources: "with" })).toEqual([]);
   });
 });

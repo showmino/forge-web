@@ -41,7 +41,7 @@ export function stuck(
   const o = teams ? ownership(services, teams, deployments) : null;
   const idle = o ? o.teams.filter((t) => t.onGitHub && t.services.length === 0).map((t) => t.slug) : [];
   if (idle.length) {
-    out.push({ key: "idle", tone: "warn", title: `${plural(idle.length, "team")} never shipped a service`, detail: `${idle.join(", ")}: members, but nothing in the catalog.`, href: "/ownership", action: "Review teams" });
+    out.push({ key: "idle", tone: "warn", title: `${plural(idle.length, "team")} never shipped a service`, detail: `${idle.join(", ")}: members, but nothing in the catalog.`, href: "/platform?tab=teams", action: "Review teams" });
   }
   const failing = catalogRows(services, deployments).filter((r) => r.severity === "bad");
   if (failing.length) {
@@ -49,7 +49,7 @@ export function stuck(
   }
   const notReady = (resources ?? []).filter((r) => r.state !== Resource_State.READY);
   if (notReady.length) {
-    out.push({ key: "resources", tone: "warn", title: `${plural(notReady.length, "resource")} not ready`, detail: `${notReady.map((r) => `${serviceId(r.service)}/${r.name.split("/").pop()}`).join(", ")}.`, href: "/resources", action: "Review resources" });
+    out.push({ key: "resources", tone: "warn", title: `${plural(notReady.length, "resource")} not ready`, detail: `${notReady.map((r) => `${serviceId(r.service)}/${r.name.split("/").pop()}`).join(", ")}.`, href: "/services?resources=attention", action: "Review resources" });
   }
   return out;
 }

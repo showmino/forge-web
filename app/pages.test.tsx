@@ -10,6 +10,7 @@ import { ClusterService } from "@/gen/forge/v1/cluster_pb";
 import { Deployment_Health, Deployment_SyncStatus, DeployService } from "@/gen/forge/v1/deploy_pb";
 import { Environment_State, EnvironmentService } from "@/gen/forge/v1/environment_pb";
 import { OperationService } from "@/gen/forge/v1/operation_pb";
+import { Resource_State, ResourceService } from "@/gen/forge/v1/resource_pb";
 import { DocsService } from "@/gen/forge/v1/docs_pb";
 import { TeamService } from "@/gen/forge/v1/team_pb";
 import { TemplateParameter_Type, TemplateService } from "@/gen/forge/v1/template_pb";
@@ -21,7 +22,6 @@ import { AppShell } from "@/components/app-shell";
 import Activity from "./(app)/activity/page";
 import ClusterPage from "./(app)/clusters/[name]/page";
 import Platform from "./(app)/platform/page";
-import Ownership from "./(app)/ownership/page";
 import Catalog from "./(app)/services/page";
 import ServicePage from "./(app)/services/[name]/page";
 import TemplatePage from "./(app)/templates/[name]/page";
@@ -137,6 +137,13 @@ function forge(router: ConnectRouter) {
       ],
     }),
   });
+  router.service(ResourceService, {
+    // As the API: a service's own when one is named.
+    listResources: (req) => ({
+      resources: [{ name: "resources/ledger/staging/db", service: "services/ledger", env: "staging", type: "postgres", state: Resource_State.FAILED }].filter((r) => !req.service || r.service === req.service),
+    }),
+    listResourcePlans: () => ({ plans: [] }),
+  });
   router.service(TeamService, {
     listTeams: () => ({ teams: [{ name: "teams/platform-engineering", displayName: "Platform Engineering" }, { name: "teams/design" }] }),
   });
@@ -239,16 +246,58 @@ describe("the catalog", () => {
     await screen.findByRole("link", { name: "payments" });
     const cli = () => screen.getByTitle("Same action from the terminal").textContent;
     expect(cli()).toContain("forge service list");
-    fireEvent.change(screen.getByLabelText("Owner"), { target: { value: "finance" } });
+    fireEvent.change(screen.getByLabelText("Team"), { target: { value: "finance" } });
     expect(screen.queryByRole("link", { name: "payments" })).toBeNull();
     expect(screen.getByRole("link", { name: "ledger" })).toBeTruthy();
     expect(cli()).toContain("forge service list --team finance");
     expect(screen.getByText(/1 service of 2/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Owner"), { target: { value: "all" } });
+    fireEvent.change(screen.getByLabelText("Team"), { target: { value: "all" } });
     await waitFor(() => expect(within(row("payments")).getByText("Degraded")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Status"), { target: { value: "attention" } });
     expect(screen.getByRole("link", { name: "payments" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "ledger" })).toBeNull();
+  });
+
+  it("is the Services page, with no tabs of its own", async () => {
+    renderWithApi(<Catalog />, forge);
+    expect(await screen.findByRole("heading", { level: 1, name: "Services" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Catalog" })).toBeNull();
+  });
+
+  it("names the services nobody answers for, and keeps only those on request", async () => {
+    renderWithApi(<Catalog />, forge);
+    await screen.findByRole("link", { name: "payments" });
+    // ledger's team, finance, is not a team of the organization on GitHub.
+    await waitFor(() => expect(within(row("ledger")).getByText("No owner")).toBeTruthy());
+    expect(within(row("payments")).queryByText("No owner")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Team"), { target: { value: "none" } });
+    expect(screen.queryByRole("link", { name: "payments" })).toBeNull();
+    expect(screen.getByRole("link", { name: "ledger" })).toBeTruthy();
+  });
+
+  it("shows each service's resources, the worst first, and filters by them", async () => {
+    renderWithApi(<Catalog />, forge);
+    await screen.findByRole("link", { name: "payments" });
+    const cell = await waitFor(() => within(row("ledger")).getByLabelText("1 resource"));
+    expect(cell.textContent).toContain("Failed");
+    expect(within(row("payments")).queryByLabelText(/resource/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Resources"), { target: { value: "attention" } });
+    expect(screen.getByRole("link", { name: "ledger" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "payments" })).toBeNull();
+  });
+
+  it("leaves the resources out when the API cannot list them", async () => {
+    renderWithApi(<Catalog />, (router) => {
+      forge(router);
+      router.service(ResourceService, {
+        listResources: () => {
+          throw new ConnectError("no resources here", Code.Unimplemented);
+        },
+      });
+    });
+    await screen.findByRole("link", { name: "payments" });
+    expect(screen.queryByRole("columnheader", { name: "Resources" })).toBeNull();
+    expect(screen.queryByLabelText("Resources")).toBeNull();
   });
 
   it("says how to make the first service when there is none", async () => {
@@ -379,9 +428,19 @@ describe("deployments", () => {
   });
 });
 
-describe("ownership", () => {
+describe("teams", () => {
+  afterEach(() => {
+    nav.search = new URLSearchParams();
+  });
+
   it("joins the services with the organization's teams and names what has no owner", async () => {
-    renderWithApi(<Ownership />, forge);
+    nav.search = new URLSearchParams("tab=teams");
+    renderWithApi(<Platform />, (router) => {
+      forge(router);
+      router.service(AuthService, authAs(ADMIN));
+    });
+    expect(await screen.findByTitle("Same action from the terminal")).toBeTruthy();
+    expect(screen.getByTitle("Same action from the terminal").textContent).toContain("forge team list");
     const needs = within(await screen.findByRole("list", { name: "Needs an owner" }));
     expect(needs.getByRole("link", { name: "ledger" })).toBeTruthy();
     expect(needs.getByText(/is not a team of the organization/).textContent).toContain("finance");
@@ -567,6 +626,7 @@ describe("platform", () => {
     expect(tabs.getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Clusters", "/platform?tab=clusters"],
       ["Rules", "/platform?tab=rules"],
+      ["Teams", "/platform?tab=teams"],
       ["Adoption", "/platform?tab=adoption"],
       ["Approvals", "/platform?tab=approvals"],
     ]);

@@ -30,8 +30,9 @@ the others. The server only serves the pages and
   menu items of their own before redirect to where they went
   (`lib/redirects.ts`, read by `next.config.ts`): `/deployments`,
   `/operations` and `/audit` to Activity's views, `/clusters`, `/rules` and
-  `/adoption` to Platform's tabs, `/approvals` and `/environments` to Home,
-  `/templates` to Create. A page's own address (`/operations/<id>`,
+  `/adoption` and `/ownership` to Platform's tabs, `/resources` to Services
+  with resources, `/approvals` and `/environments` to Home, `/templates` to
+  Create. A page's own address (`/operations/<id>`,
   `/clusters/<name>`, `/templates/<name>`) is unchanged.
 - **Home** (`/`): what needs the caller, and nothing else first. "Nothing
   needs you right now." or "Here is what needs you first.", then "Needs
@@ -64,13 +65,19 @@ the others. The server only serves the pages and
   service's CI before Forge is asked) and Everything (the audit log;
   `&service=<name>` keeps one service's, which its page links).
 - **Platform** (`/platform`, admins only; others are told it is not theirs):
-  tabs (`?tab=`) for Clusters, Rules, Adoption and Approvals, below.
-- **Catalog** (`/services`): tabs for services, templates, resources and,
-  for admins, clusters (`components/catalog-tabs.tsx`); search, filters for
-  the owner and the status (needs attention, healthy, ready to promote), and
-  one table with the environment where each service hurts most, broken
-  first. **Resources** (`/resources`) lists every resource of every service
-  (`ListResources`); plans and applies stay on a service's Resources tab.
+  tabs (`?tab=`) for Clusters, Rules, Teams, Adoption and Approvals, below.
+- **Services** (`/services`): every service in one table, the environment
+  where each hurts most first (`lib/catalog.ts`), with search and filters for
+  the team, the tier, the status (needs attention, healthy, ready to
+  promote) and the resources (has any, needs a look). The Team column says
+  "No owner" for a service that names no team or one that is not a team of
+  the organization on GitHub (when the teams cannot be read, only the
+  first), and the Team filter keeps those. The Resources column counts a
+  service's databases and other resources (`ListResources`) with the state
+  of the worst; an API without resources leaves the column and its filter
+  out. Plans and applies stay on a service's Resources tab. The filters can
+  be given in the address: `?team=none`, `?status=attention`,
+  `?resources=with` or `attention`.
 - **A service** (`/services/<name>`) has tabs: Overview (cards: the service
   in facts, its resources and dependencies, staging and production, recent
   activity and previews), Deployments
@@ -115,18 +122,15 @@ the others. The server only serves the pages and
   (`TemplateService.ListTargets`, those open to the team) and its
   environments; one that offers run options asks for those too, and for who
   can reach the app.
-- **Ownership** (`/ownership`): the organization's teams (`TeamService`)
-  joined with the catalog: which team owns which service, each team's
-  members and on-call rotation, services whose team is not a team on GitHub,
-  services with no contacts, teams with no services and teams that own
-  services but page nobody. An admin sets a team's on-call there
-  (`TeamService.UpdateTeam`). A service's tier and SLO target show in the Catalog (with a
-  Tier filter) and on its page, and its team changes them in Settings.
-  A service's page has a golden-path card: how many of its checks pass (CI,
-  SLO, tracing, runbook, on-call; `ServiceCatalogService.ListServiceChecks`)
-  and what to do about each missing one. The Catalog's status filter "Off the
-  golden path" keeps the services that miss one (`?status=offpath`).
-- **Rules** (Platform, `/platform?tab=rules`): every rule Forge checks (`PolicyService.ListRules`), by kind. An admin
+- **Teams** (Platform, `/platform?tab=teams`): the organization's teams
+  (`TeamService`) joined with the catalog: which team owns which service,
+  each team's members and last deploy, the services that need an owner (no
+  team, or one that is not a team on GitHub) with a link to change it,
+  teams with no services, and the services with no contacts. A service's
+  tier and SLO target show on Services (with a Tier filter) and on its page,
+  and its team changes them in Settings.
+- **Rules** (Platform, `/platform?tab=rules`): every rule Forge checks
+  (`PolicyService.ListRules`), by kind. An admin
   switches a switchable rule between enforce, warn and off
   (`UpdateRule`); the rules that guard Forge are listed as always enforced.
 - **Adoption** (Platform, `/platform?tab=adoption`): the last 30 days in four numbers (active
