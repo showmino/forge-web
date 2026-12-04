@@ -9,8 +9,8 @@ import { Lifecycle, ServiceCatalogService } from "@/gen/forge/v1/catalog_pb";
 import { DeployService } from "@/gen/forge/v1/deploy_pb";
 import { EnvironmentService } from "@/gen/forge/v1/environment_pb";
 import { OperationService } from "@/gen/forge/v1/operation_pb";
-import { authAs, READER, renderWithApi, signIn, type Caller } from "@/test/helpers";
-import Approvals from "./(app)/approvals/page";
+import { asPage, authAs, READER, renderWithApi, signIn, type Caller } from "@/test/helpers";
+import { ApprovalsView } from "@/components/views/approvals";
 import ServicePage from "./(app)/services/[name]/page";
 
 // Asking for an exception, and revoking one, from the dashboard: on the
@@ -160,7 +160,7 @@ describe("an exception on the repo's page", () => {
 describe("exceptions on the Approvals page", () => {
   it("lets the team revoke its exception", async () => {
     const w = world({ exception: true });
-    renderWithApi(<Approvals />, forge(w));
+    renderWithApi(asPage(ApprovalsView, "Approvals"), forge(w));
     fireEvent.click(await screen.findByRole("button", { name: "Revoke the exception of infra-network" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Revoke exception" }));
     await screen.findByRole("dialog", { name: "Pull request opened" });
@@ -169,7 +169,7 @@ describe("exceptions on the Approvals page", () => {
 
   it("shows a reader no Revoke", async () => {
     const w = world({ caller: READER, exception: true });
-    renderWithApi(<Approvals />, forge(w));
+    renderWithApi(asPage(ApprovalsView, "Approvals"), forge(w));
     await screen.findByRole("table", { name: "Exceptions" });
     await asked(w);
     await new Promise((r) => setTimeout(r, 0));

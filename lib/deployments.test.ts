@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 import { AuditEventSchema } from "@/gen/forge/v1/audit_pb";
-import { type DeployRow, durations, durationText, median, searchDeploys } from "./deployments";
+import { type DeployRow, durations, durationText, searchDeploys } from "./deployments";
 
 const NOW = new Date(2026, 10, 9, 15, 0, 0);
 const at = (minutes: number) => timestampFromDate(new Date(NOW.getTime() - minutes * 60_000));
@@ -29,23 +29,6 @@ describe("deploy durations", () => {
     expect(took.get("operations/a")).toBe(6 * 60_000);
     // Still running: no outcome yet.
     expect(took.has("operations/b")).toBe(false);
-  });
-
-  it("takes the median of the deploys that succeeded", () => {
-    const took = new Map([
-      ["operations/a", 60_000],
-      ["operations/b", 240_000],
-      ["operations/c", 120_000],
-      ["operations/d", 999_000],
-    ]);
-    const rows = [
-      row({ operation: "operations/a" }),
-      row({ operation: "operations/b" }),
-      row({ operation: "operations/c" }),
-      row({ operation: "operations/d", pipeline: { stage: 2, state: "failed" } }),
-    ];
-    expect(median(rows, took)).toBe(120_000);
-    expect(median([], took)).toBeNull();
   });
 
   it("says a duration in seconds or minutes", () => {

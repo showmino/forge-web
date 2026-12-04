@@ -60,16 +60,6 @@ export function durations(events: AuditEvent[]): Map<string, number> {
   return took;
 }
 
-// median is the middle of the durations of the deploys that succeeded; null for none.
-export function median(rows: DeployRow[], took: Map<string, number>): number | null {
-  const ms = rows
-    .filter((r) => r.pipeline.state === "succeeded")
-    .map((r) => took.get(r.operation))
-    .filter((v): v is number => v !== undefined)
-    .sort((a, b) => a - b);
-  return ms.length ? ms[Math.floor(ms.length / 2)] : null;
-}
-
 // durationText says a duration the way a person would: "45 s", "6 min".
 export function durationText(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "–";

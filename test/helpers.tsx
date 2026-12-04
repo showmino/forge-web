@@ -2,6 +2,7 @@ import { createRouterTransport, type ConnectRouter } from "@connectrpc/connect";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { Providers } from "@/components/providers";
+import { PageHeader, type ViewHeader } from "@/components/ui/layout";
 import { saveSession } from "@/lib/auth/session";
 
 // idToken makes an unsigned token with the claims the dashboard reads. The
@@ -77,4 +78,18 @@ export function authAs(caller: Caller, teamOf: (service: string) => string = () 
       return { allowed, role };
     },
   };
+}
+
+// asPage renders a view of Activity or Platform as its page does: under a
+// title, with the view's command beneath it.
+export function asPage(View: (props: { header: ViewHeader }) => ReactNode, title: string) {
+  return (
+    <View
+      header={(cli, actions) => (
+        <PageHeader title={title} cli={cli}>
+          {actions}
+        </PageHeader>
+      )}
+    />
+  );
 }

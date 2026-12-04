@@ -45,7 +45,7 @@ export default function TemplatePage() {
         mono
         crumbs={
           <Crumbs>
-            <Link href="/templates">Templates</Link>
+            <Link href="/create">Create</Link>
             <span>/</span>
             <span>{t.title || id}</span>
           </Crumbs>

@@ -10,12 +10,11 @@ import { Environment_State, EnvironmentService } from "@/gen/forge/v1/environmen
 import { OperationService } from "@/gen/forge/v1/operation_pb";
 import { TeamService } from "@/gen/forge/v1/team_pb";
 import { TemplateParameter_Type, TemplateService } from "@/gen/forge/v1/template_pb";
-import { ADMIN, authAs, READER, renderWithApi, signIn, type Caller } from "@/test/helpers";
+import { ADMIN, asPage, authAs, READER, renderWithApi, signIn, type Caller } from "@/test/helpers";
 import CreateService from "./(app)/create/page";
 import TemplateCreate from "./(app)/templates/[name]/create/page";
-import Environments from "./(app)/environments/page";
 import OperationPage from "./(app)/operations/[id]/page";
-import Operations from "./(app)/operations/page";
+import { OperationsView } from "@/components/views/operations";
 import ServicePage from "./(app)/services/[name]/page";
 
 // The writer's actions, each against an in-memory Forge API that records what
@@ -957,16 +956,23 @@ describe("previews", () => {
 });
 
 describe("operations", () => {
-  it("lists them with how they ended, and only the running ones on request", async () => {
+  it("lists the running ones first, and all of them with how they ended on request", async () => {
     const w = world();
-    renderWithApi(<Operations />, forge(w));
-    const failed = within((await screen.findByText("op_999999999999")).closest("tr")!);
+    renderWithApi(asPage(OperationsView, "Activity"), forge(w));
+    // Activity's Running view opens on the work in progress.
+    const cli = () => screen.getByTitle("Same action from the terminal").textContent;
+    expect(within((await screen.findByText("op_ffffffffffff")).closest("tr")!).getByText("Running")).toBeTruthy();
+    expect(screen.queryByText("op_999999999999")).toBeNull();
+    expect(cli()).toContain("forge op list --running");
+
+    click(screen.getByRole("button", { name: /^All/ }));
+    expect(cli()).not.toContain("--running");
+    const failed = within(screen.getByText("op_999999999999").closest("tr")!);
     expect(failed.getByText("Promote ledger to production")).toBeTruthy();
     expect(failed.getByText("Failed").closest("span")!.getAttribute("title")).toBe("Argo CD did not sync in time");
     expect(within(screen.getByText("op_ffffffffffff").closest("tr")!).getByText("Running")).toBeTruthy();
 
     // The chips count each kind and filter the table; the command follows.
-    const cli = () => screen.getByTitle("Same action from the terminal").textContent;
     click(screen.getByRole("button", { name: "In progress 1" }));
     expect(screen.queryByText("op_999999999999")).toBeNull();
     expect(screen.getByText("op_ffffffffffff")).toBeTruthy();
@@ -1547,7 +1553,7 @@ describe("create a service", () => {
     expect(within(screen.getByRole("navigation", { name: "Steps" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["1Name and owner", "2Template inputs", "3Review"]);
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     expect(screen.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("/templates/landing-zone");
-    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Templates" }).getAttribute("href")).toBe("/templates");
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Create" }).getAttribute("href")).toBe("/create");
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "landing-zone" }).getAttribute("href")).toBe("/templates/landing-zone");
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "infosystems" } });
     await screen.findByRole("option", { name: /^finance/ });
@@ -1803,44 +1809,5 @@ describe("toasts", () => {
     click(dialog().getByRole("button", { name: "Deploy to staging" }));
     expect(await screen.findByText("Deploying payments to staging")).toBeTruthy();
     expect(screen.getByText("forge deploy start payments --env staging --ref main")).toBeTruthy();
-  });
-});
-
-describe("the environments page", () => {
-  it("offers a preview's actions to its service's team only", async () => {
-    renderWithApi(<Environments />, forge(world({ caller: { teams: ["platform-engineering"] } })));
-    // pr-42 previews payments, which platform-engineering owns.
-    expect(await screen.findByRole("button", { name: "Extend pr-42" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Destroy pr-42" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Preview env" })).toBeTruthy();
-    cleanup();
-
-    const w = world({ caller: { teams: ["finance"] } });
-    renderWithApi(<Environments />, forge(w));
-    expect(await screen.findByRole("button", { name: "Preview env" })).toBeTruthy();
-    await screen.findByRole("table", { name: "Previews" });
-    await permissionsAnswered(w, "");
-    expect(screen.queryByRole("button", { name: "Extend pr-42" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Destroy pr-42" })).toBeNull();
-  });
-
-  it("creates a preview of the service the writer picks", async () => {
-    const w = world();
-    renderWithApi(<Environments />, forge(w));
-    click(await screen.findByRole("button", { name: "Preview env" }));
-    expect(dialog().getByRole("heading", { name: "Create a preview?" })).toBeTruthy();
-    // No service picked yet: it says so instead of asking the API.
-    fireEvent.change(dialog().getByLabelText("Preview name"), { target: { value: "pr-7" } });
-    click(dialog().getByRole("button", { name: "Create preview" }));
-    expect(dialog().getByText("Choose the service to preview.")).toBeTruthy();
-    expect(w.calls.createEnv).toBeUndefined();
-
-    await dialog().findByRole("option", { name: "ledger" });
-    fireEvent.change(dialog().getByLabelText("Service"), { target: { value: "ledger" } });
-    click(dialog().getByRole("button", { name: "Create preview" }));
-    await waitFor(() => expect(w.calls.createEnv).toHaveLength(1));
-    expect(w.calls.createEnv[0]).toMatchObject({ environmentId: "pr-7", service: "services/ledger" });
-    // The new preview is followed live on the page.
-    expect(await screen.findByRole("region", { name: "Operation op_dddddddddddd" })).toBeTruthy();
   });
 });

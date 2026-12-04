@@ -10,20 +10,20 @@ import { environmentId, serviceId, templateId } from "@/lib/api";
 export type JumpItem = { label: string; href: string; kind: string; mono: boolean; line?: string };
 
 export const PAGES: [label: string, href: string][] = [
+  // The old pages' names stay findable: "Deployments" still finds the deploys.
   ["Home", "/"],
-  ["Catalog of services", "/services"],
-  ["Templates", "/templates"],
-  ["TechDocs", "/docs"],
-  ["Create service", "/create"],
-  ["Environments", "/environments"],
-  ["Deployments", "/deployments"],
+  ["Services", "/services"],
+  ["Create a service from a template", "/create"],
+  ["Activity: running now (operations)", "/activity?view=running"],
+  ["Activity: deploys (deployments)", "/activity?view=deploys"],
+  ["Activity: everything (audit log)", "/activity?view=everything"],
+  ["Docs", "/docs"],
   ["Resources", "/resources"],
-  ["Operations", "/operations"],
-  ["Rules", "/rules"],
-  ["Approvals", "/approvals"],
   ["Ownership", "/ownership"],
-  ["Adoption", "/adoption"],
-  ["Audit log", "/audit"],
+  ["Platform: clusters", "/platform?tab=clusters"],
+  ["Platform: rules", "/platform?tab=rules"],
+  ["Platform: adoption", "/platform?tab=adoption"],
+  ["Platform: approvals", "/platform?tab=approvals"],
   ["Your settings and tokens", "/me"],
 ];
 

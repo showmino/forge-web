@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useApi } from "@/components/providers";
 import { NameLink } from "@/components/ui/button";
-import { ErrorNote, Loading, PageHeader, TableFrame, td, th, tr } from "@/components/ui/layout";
+import { ErrorNote, Loading, TableFrame, td, th, tr, type ViewHeader } from "@/components/ui/layout";
 import { StatusBadge } from "@/components/ui/status";
 import type { Operation } from "@/gen/forge/v1/operation_pb";
 import { operationId } from "@/lib/api";
@@ -31,10 +31,11 @@ const chip =
   "cursor-pointer rounded-full border px-[11px] py-1 text-[13px] aria-pressed:border-fg aria-pressed:bg-fg aria-pressed:text-bg";
 const chipOff = "border-line bg-surface text-fg-2 hover:border-fg-3 hover:text-fg";
 
-// Long-running work, newest first: deploys, promotions, rollbacks and previews.
-export default function Operations() {
+// The Running view of Activity: long-running work, newest first (deploys,
+// promotions, rollbacks and previews), what is in progress first.
+export function OperationsView({ header }: { header: ViewHeader }) {
   const api = useApi();
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("running");
   const operations = useQuery({
     queryKey: ["operations", "all"],
     queryFn: () => api.operations.listOperations({}).then((r) => r.operations),
@@ -46,11 +47,7 @@ export default function Operations() {
 
   return (
     <>
-      <PageHeader
-        title="Operations"
-        lead="Deploys, promotions, rollbacks and previews as they run. Forge forgets them when it restarts; the audit log keeps the outcome."
-        cli={filter === "running" ? "forge op list --running" : "forge op list"}
-      />
+      {header(filter === "running" ? "forge op list --running" : "forge op list")}
       {operations.isPending ? (
         <Loading what="operations" />
       ) : operations.error ? (

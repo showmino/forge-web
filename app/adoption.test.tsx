@@ -8,8 +8,8 @@ import { ServiceCatalogService } from "@/gen/forge/v1/catalog_pb";
 import { Deployment_Health, Deployment_SyncStatus, DeployService } from "@/gen/forge/v1/deploy_pb";
 import { Resource_State, ResourceService } from "@/gen/forge/v1/resource_pb";
 import { TeamService } from "@/gen/forge/v1/team_pb";
-import { authAs, READER, renderWithApi, signIn } from "@/test/helpers";
-import Adoption from "./(app)/adoption/page";
+import { asPage, authAs, READER, renderWithApi, signIn } from "@/test/helpers";
+import { AdoptionView } from "@/components/views/adoption";
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({}),
@@ -50,7 +50,7 @@ afterEach(() => cleanup());
 
 describe("adoption", () => {
   it("leads with four numbers, then what is stuck", async () => {
-    renderWithApi(<Adoption />, forge);
+    renderWithApi(asPage(AdoptionView, "Adoption"), forge);
     const stat = (label: string) => screen.getByText(label, { selector: "div" }).parentElement!.textContent;
     await waitFor(() => expect(stat("Deployments (30 days)")).toContain("42"));
     expect(stat("Deployments (30 days)")).toContain("+40% vs the 30 before");
@@ -68,7 +68,7 @@ describe("adoption", () => {
   });
 
   it("charts the weeks, and shows them as a table", async () => {
-    renderWithApi(<Adoption />, forge);
+    renderWithApi(asPage(AdoptionView, "Adoption"), forge);
     expect(await screen.findByRole("img", { name: "Deployments per week, the latest 11" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show as table" }));
     const table = within(screen.getByRole("table", { name: "Weeks" }));
