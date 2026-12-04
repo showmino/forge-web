@@ -494,7 +494,8 @@ describe("who may act", () => {
     expect(screen.getByRole("button", { name: "Destroy pr-42" })).toBeTruthy();
 
     click(screen.getByRole("button", { name: "Service settings" }));
-    expect(screen.getByRole("tab", { name: "Settings" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "Service settings" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("region", { name: "Settings" })).toBeTruthy();
     // Moving the service to another team, its address and deleting it are an admin's.
     const team = screen.getByLabelText("Owning team") as HTMLInputElement;
     expect(team.readOnly).toBe(true);
@@ -533,17 +534,19 @@ describe("who may act", () => {
 });
 
 describe("restart and scale", () => {
-  it("restarts an environment from the Actions tab and shows the work", async () => {
+  it("restarts an environment from its row on the overview and shows the work", async () => {
     const w = world();
     await openService(w);
-    click(await screen.findByRole("tab", { name: "Actions" }));
-    const actions = within(screen.getByRole("region", { name: "Actions" }));
-    expect(actions.getByText("1 pod")).toBeTruthy();
-    expect(actions.getByText(/Restarted 30 min/)).toBeTruthy();
+    const restart = await screen.findByRole("button", { name: "Restart staging" });
+    const staging = within(restart.closest("tr")!);
+    expect(staging.getByText("1 pod")).toBeTruthy();
+    expect(staging.getByText(/Restarted 30 min/)).toBeTruthy();
     // Production never ran: only staging has pods to restart.
-    expect(actions.getAllByRole("button", { name: "Restart" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Restart production" })).toBeNull();
+    // There is no tab for it any more.
+    expect(screen.queryByRole("tab", { name: "Actions" })).toBeNull();
 
-    click(actions.getByRole("button", { name: "Restart" }));
+    click(restart);
     expect(dialog().getByRole("heading", { name: "Restart payments in staging?" })).toBeTruthy();
     expect(dialog().getByText(/this is not a deploy/)).toBeTruthy();
     click(dialog().getByRole("button", { name: "Restart staging" }));
@@ -555,8 +558,7 @@ describe("restart and scale", () => {
   it("scales within forge.yaml's limits and says how long it lasts", async () => {
     const w = world({ production: Deployment_Health.HEALTHY });
     await openService(w);
-    click(await screen.findByRole("tab", { name: "Actions" }));
-    click(within(screen.getByRole("region", { name: "Actions" })).getAllByRole("button", { name: "Scale" })[1]);
+    click(await screen.findByRole("button", { name: "Scale production" }));
     expect(dialog().getByRole("heading", { name: "Scale payments in production?" })).toBeTruthy();
     expect(dialog().getByText(/set it there to keep the count/)).toBeTruthy();
     const pods = dialog().getByLabelText("Pods") as HTMLInputElement;
@@ -571,25 +573,24 @@ describe("restart and scale", () => {
     expect(w.calls.scale).toMatchObject([{ name: "deployments/payments/production", replicas: 4 }]);
   });
 
-  it("offers no scale where KEDA sets the count, and no tab for a chart or a reader", async () => {
+  it("offers no scale where KEDA sets the count, and no restart or scale for a chart or a reader", async () => {
     await openService(world({ production: Deployment_Health.HEALTHY, autoscaled: true }));
-    click(await screen.findByRole("tab", { name: "Actions" }));
-    const actions = within(screen.getByRole("region", { name: "Actions" }));
-    expect(actions.getByText("autoscaled")).toBeTruthy();
-    expect(actions.getAllByRole("button", { name: "Scale" })).toHaveLength(1);
-    expect(actions.getAllByRole("button", { name: "Restart" })).toHaveLength(2);
+    await screen.findByRole("button", { name: "Restart production" });
+    expect(screen.getAllByText("autoscaled").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /^Scale / })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Restart / })).toHaveLength(2);
     cleanup();
 
     const reader = world({ writer: false });
     await openService(reader);
     await permissionsAnswered(reader, "services/payments");
-    expect(screen.queryByRole("tab", { name: "Actions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Restart|Scale) / })).toBeNull();
     cleanup();
 
     const chart = world({ chart: true, noRepo: true });
     await openService(chart);
     await permissionsAnswered(chart, "services/payments");
-    expect(screen.queryByRole("tab", { name: "Actions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Restart|Scale) / })).toBeNull();
   });
 });
 
@@ -1764,7 +1765,9 @@ describe("service settings", () => {
     const w = world();
     await openService(w);
     click(screen.getByRole("button", { name: "Service settings" }));
-    expect(screen.getByRole("tab", { name: "Settings" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("region", { name: "Settings" })).toBeTruthy();
+    // The settings take the place of the tabs; the gear closes them again.
+    expect(screen.queryByRole("tablist")).toBeNull();
     const save = screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
     // Nothing changed yet: nothing to save.
     expect(save.disabled).toBe(true);

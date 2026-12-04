@@ -71,14 +71,13 @@ describe("an infrastructure repo with an app", () => {
   it("shows the app's deploys and previews next to the infrastructure", async () => {
     await open(true);
     const tabs = within(screen.getByRole("tablist"));
-    expect(tabs.getByRole("tab", { name: "Deployments" })).toBeTruthy();
-    expect(tabs.getByRole("tab", { name: "Approvals" })).toBeTruthy();
+    expect(tabs.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Deploys", "Docs"]);
     // The overview has the app's parts and the infrastructure's.
     expect(screen.getByRole("heading", { name: "Previews" })).toBeTruthy();
     expect(screen.getByText(/Forge deploys its app like any service's/)).toBeTruthy();
     expect(await screen.findByRole("button", { name: /Preview env/ })).toBeTruthy();
-    // Approvals are a tab of their own.
-    fireEvent.click(tabs.getByRole("tab", { name: "Approvals" }));
+    // Its production approvals are with its deploys.
+    fireEvent.click(tabs.getByRole("tab", { name: "Deploys" }));
     expect(await screen.findByText("No production run has asked for an approval yet.")).toBeTruthy();
   });
 
@@ -86,7 +85,7 @@ describe("an infrastructure repo with an app", () => {
     await open(false);
     const tabs = within(screen.getByRole("tablist"));
     expect(tabs.getByRole("tab", { name: "Approvals" })).toBeTruthy();
-    expect(tabs.queryByRole("tab", { name: "Deployments" })).toBeNull();
+    expect(tabs.queryByRole("tab", { name: "Deploys" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Previews" })).toBeNull();
     expect(screen.getByText(/Forge never deploys it itself/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Preview env/ })).toBeNull();

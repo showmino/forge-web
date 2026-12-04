@@ -78,23 +78,25 @@ the others. The server only serves the pages and
   out. Plans and applies stay on a service's Resources tab. The filters can
   be given in the address: `?team=none`, `?status=attention`,
   `?resources=with` or `attention`.
-- **A service** (`/services/<name>`) has tabs: Overview (cards: the service
-  in facts, its resources and dependencies, staging and production, recent
-  activity and previews), Deployments
-  (`ListDeployHistory` of both environments), Resources (once it has a
-  resource or a plan: its databases with live health, `ListResources`, and
-  its newest plans with their changes and policy result,
-  `ListResourcePlans`; Apply on a ready plan, for its team in staging and
-  admins in production, asks for a database's name before deleting it, as
-  `forge resource apply` does; plans are made from forge.yaml by the CLI or
-  the service's CI, not here), Dependencies (what it depends
-  on, and what in the catalog depends on it) and, for the service's team and
-  admins, Settings (the gear button too): the owning team (an admin's only),
-  the contacts and the lifecycle,
-  saved with `UpdateService` and the etag the page read, so a change someone
-  made meanwhile is refused, not overwritten. Delete and Change address are
-  in its danger zone, for admins.
-  A link to `#settings` opens that tab.
+- **A service** (`/services/<name>`) has four tabs at most: Overview
+  (cards: the service in facts; its resources, the services it calls and
+  those that call it; staging and production; recent activity and
+  previews), Deploys (`ListDeployHistory` of both environments), Resources
+  (once it has a resource or a plan: its databases with live health,
+  `ListResources`, and its newest plans with their changes and policy
+  result, `ListResourcePlans`; Apply on a ready plan, for its team in
+  staging and admins in production, asks for a database's name before
+  deleting it, as `forge resource apply` does; plans are made from
+  forge.yaml by the CLI or the service's CI, not here) and Docs. What can be
+  done to one environment is on its row of the overview, for whoever may:
+  Roll back, Restart and Scale (restart and scale where Forge runs its pods:
+  not a chart's; no Scale where KEDA sets the count), with the pod count and
+  the last restart under its status. The gear button opens the settings in
+  place of the tabs, for the service's team and admins: the owning team (an
+  admin's only), the contacts and the lifecycle, saved with `UpdateService`
+  and the etag the page read, so a change someone made meanwhile is
+  refused, not overwritten. Delete and Change address are in its danger
+  zone, for admins. A link to `#settings` opens them.
 - **Approvals** (Platform, `/platform?tab=approvals`): the production runs of
   infrastructure repos (Forge phase 12, `ApprovalService`) waiting for an
   approval, and all of them, for every team (a team decides its own from
@@ -108,10 +110,11 @@ the others. The server only serves the pages and
   an exception" or "Revoke exception" for its team or an admin (a repo with
   production only; `RequestException` and `RevokeException` open a pull
   request in the deploy repo, which the dialog links), an Approvals
-  tab instead of Deployments, and no Deploy, Promote or Preview buttons. A
+  tab instead of Deploys, and no Deploy, Promote or Preview buttons. A
   repo that also has an app (`infrastructure.runs`, from a template such as
   `nextjs-infra`) shows a service's page, with deploys, previews and
-  promote, and adds the infrastructure to its overview and an Approvals tab.
+  promote, and adds the infrastructure to its overview and its production
+  approvals to Deploys.
   A service has staging, production or both (`Service.environments`; empty
   is both): its page shows only those, Deploy goes to its one environment
   when it has one, Promote needs both, Settings changes them (not an

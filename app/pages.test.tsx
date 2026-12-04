@@ -358,21 +358,24 @@ describe("a service", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("does not exist");
   });
 
-  it("shows its deploy history and its dependencies in tabs", async () => {
+  it("shows its deploy history in a tab, and what calls it on its overview", async () => {
     nav.params = { name: "payments" };
     renderWithApi(<ServicePage />, forge);
-    fireEvent.click(await screen.findByRole("tab", { name: "Deployments" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Deploys" }));
     const staging = within(await screen.findByRole("table", { name: "History of staging" }));
     expect(within(staging.getByText("v0.2.0-rc.1").closest("tr")!).getByText("runs now")).toBeTruthy();
     expect(staging.getByText("57e0013")).toBeTruthy();
     // Never deployed to production: no error, just nothing.
     expect(await screen.findByText("Nothing was deployed to production yet.")).toBeTruthy();
 
-    // The arrow keys move between tabs.
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Deployments" }), { key: "ArrowRight" });
-    expect(screen.getByRole("tab", { name: /^Dependencies/ }).getAttribute("aria-selected")).toBe("true");
-    expect(await screen.findByText("payments depends on no other service in the catalog.")).toBeTruthy();
-    expect((await screen.findByRole("link", { name: /ledger/ })).getAttribute("href")).toBe("/services/ledger");
+    // Four tabs at most; the arrow keys move between them.
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Deploys", "Docs"]);
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Deploys" }), { key: "ArrowLeft" });
+    expect(screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected")).toBe("true");
+    // What calls the service is on its overview: ledger depends on payments.
+    const related = within(await screen.findByRole("list", { name: "Related resources" }));
+    expect((await related.findByRole("link", { name: "ledger" })).getAttribute("href")).toBe("/services/ledger");
+    expect(related.getByText("Calls this service")).toBeTruthy();
   });
 
   it("reads its docs in a tab, page by page", async () => {
