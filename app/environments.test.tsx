@@ -128,7 +128,7 @@ describe("a service with production only", () => {
   it("takes production down from the danger zone", async () => {
     const w: World = { calls: {} };
     await open(w);
-    fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Service settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Take down production" }));
     const dialog = screen.getByRole("dialog", { name: "Take down tool in production?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Take down production" }));
@@ -139,7 +139,7 @@ describe("a service with production only", () => {
   it("adds staging in Settings", async () => {
     const w: World = { calls: {} };
     await open(w);
-    fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Service settings" }));
     const envs = within(await screen.findByRole("group", { name: "Environments" }));
     expect((envs.getByLabelText("production") as HTMLInputElement).checked).toBe(true);
     fireEvent.click(envs.getByLabelText("staging"));

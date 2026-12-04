@@ -49,7 +49,9 @@ type Open =
   | { kind: "remove" | "restart" | "scale"; env: "staging" | "production" }
   | { kind: "extend" | "destroy"; environment: Environment };
 
-type Tab = "overview" | "deploys" | "approvals" | "resources" | "deps" | "docs" | "actions" | "settings";
+// Four tabs at most: Overview, Deploys, Resources and Docs. Settings opens from
+// the gear and takes the tabs' place.
+type Tab = "overview" | "deploys" | "resources" | "docs" | "settings";
 
 
 // One service: what runs in staging and production, its previews, its recent
@@ -82,7 +84,7 @@ function ServiceView({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (tab === "docs" && !hasDocs) setTab("overview");
   }, [tab, hasDocs]);
-  // A link to "#settings" (from the Ownership page) opens the settings for whoever may change them.
+  // A link to "#settings" (from Platform's Teams) opens the settings for whoever may change them.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (canUpdate && window.location.hash === "#settings") setTab("settings");
@@ -162,7 +164,7 @@ function ServiceView({ id }: { id: string }) {
           title={id}
           crumbs={
             <Crumbs>
-              <Link href="/services">Catalog</Link>
+              <Link href="/services">Services</Link>
             </Crumbs>
           }
           lead={
@@ -220,8 +222,65 @@ function ServiceView({ id }: { id: string }) {
   const bothEnvs = envs.length === 2;
   // Restart and scale: the environments that run pods of Forge's (a chart's
   // are the chart's), for the service's team.
-  const runsPods = (env: string) => deployed(env) && (deployment(env)?.replicas ?? 0) > 0;
-  const showActions = !infraOnly && !runsChart && (can("deploy.restart") || can("deploy.scale")) && envs.some(runsPods);
+  const runsPods = (env: string) => !infraOnly && !runsChart && deployed(env) && (deployment(env)?.replicas ?? 0) > 0;
+
+  // The danger zone of the settings: changing the address, taking an
+  // environment down, deleting the service; each for whoever may.
+  const danger = can("service.address") || can("service.delete") || (can("deploy.remove") && !infraOnly && envs.some((env) => deployed(env))) ? (
+              <Panel className="border-bad-dot/45">
+                <section aria-label="Danger zone" className="contents">
+                  <div className="px-4 pb-3 pt-4">
+                    <h2 className="type-heading text-bad-fg">Danger zone</h2>
+                  </div>
+                  {can("service.address") ? (
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 pb-4">
+                      <div className="min-w-0 flex-[1_1_280px]">
+                        <b className="font-semibold">Change address</b>
+                        <p className="mt-0.5 text-[13.5px] text-fg-2">
+                          {s.address
+                            ? `Set here, over forge.yaml: ${s.address.host === "@" ? "the domain itself" : s.address.host || id} on ${s.address.domain || "the default domain"}. `
+                            : "Comes from forge.yaml. "}
+                          Moving it breaks the old address. Rarely needed.
+                        </p>
+                      </div>
+                      <Button kind="danger" onClick={() => setOpen({ kind: "address" })}>
+                        Change address
+                      </Button>
+                    </div>
+                  ) : null}
+                  {can("deploy.remove") && !infraOnly
+                    ? envs.filter((env) => deployed(env)).map((env) => (
+                        <div key={env} className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line px-4 py-4">
+                          <div className="min-w-0 flex-[1_1_280px]">
+                            <b className="font-semibold">Take down {env}</b>
+                            <p className="mt-0.5 text-[13.5px] text-fg-2">
+                              Stops what {id} runs in {env}. It stays in the catalog; deploy again to bring {env} back. Needed before {env} can be
+                              dropped from its environments.
+                            </p>
+                          </div>
+                          <Button kind="danger" onClick={() => setOpen({ kind: "remove", env })}>
+                            Take down {env}
+                          </Button>
+                        </div>
+                      ))
+                    : null}
+                  {can("service.delete") ? (
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line px-4 py-4">
+                      <div className="min-w-0 flex-[1_1_280px]">
+                        <b className="font-semibold">Delete service</b>
+                        <p className="mt-0.5 text-[13.5px] text-fg-2">
+                          Takes down staging, production and any previews, and removes {id} from the catalog.{" "}
+                          {noRepo ? "Its forge.yaml is removed from the deploy repo." : "The repository is kept."}
+                        </p>
+                      </div>
+                      <Button kind="danger" onClick={() => setOpen({ kind: "delete" })}>
+                        Delete service
+                      </Button>
+                    </div>
+                  ) : null}
+                </section>
+              </Panel>
+            ) : null;
 
   return (
     <>
@@ -307,42 +366,42 @@ function ServiceView({ id }: { id: string }) {
         </Section>
       ) : null}
 
-      <Tabs
-        label={`Parts of ${id}`}
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { value: "overview", label: "Overview" },
-          { value: "deploys", label: infraOnly ? "Approvals" : "Deployments" },
-          ...(infra && !infraOnly ? [{ value: "approvals" as const, label: "Approvals" }] : []),
-          ...(hasResources && !infra ? [{ value: "resources" as const, label: "Resources" }] : []),
-          {
-            value: "deps",
-            label: (
-              <>
-                Dependencies <span className="font-normal text-fg-3 tabular-nums">{s.dependencies.length}</span>
-              </>
-            ),
-          },
-          ...(hasDocs ? [{ value: "docs" as const, label: "Docs" }] : []),
-          ...(showActions ? [{ value: "actions" as const, label: "Actions" }] : []),
-          ...(canUpdate ? [{ value: "settings" as const, label: "Settings" }] : []),
-        ]}
-      >
-        {tab === "deploys" ? infraOnly ? <ServiceApprovals name={s.name} /> : <DeployHistory id={id} envs={envs} /> : null}
-        {tab === "approvals" && infra ? <ServiceApprovals name={s.name} /> : null}
+      {tab === "settings" && canUpdate ? (
+        <section aria-label="Settings" className="flex max-w-[720px] flex-col gap-6">
+          <div className="flex items-center justify-between gap-4 border-b border-line pb-2.5">
+            <h2 className="type-heading">Settings</h2>
+            <Button kind="quiet" size="sm" onClick={() => setTab("overview")}>
+              Back to the overview
+            </Button>
+          </div>
+          <ServiceSettings service={s} canMoveTeam={can("service.update.team")} canChangeRepo={role === "admin"} />
+          {danger}
+        </section>
+      ) : (
+        <Tabs
+          label={`Parts of ${id}`}
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: "overview", label: "Overview" },
+            { value: "deploys", label: infraOnly ? "Approvals" : "Deploys" },
+            ...(hasResources && !infra ? [{ value: "resources" as const, label: "Resources" }] : []),
+            ...(hasDocs ? [{ value: "docs" as const, label: "Docs" }] : []),
+          ]}
+        >
+        {tab === "deploys" && infraOnly ? <ServiceApprovals name={s.name} /> : null}
+        {tab === "deploys" && !infraOnly ? (
+          <>
+            <DeployHistory id={id} envs={envs} />
+            {infra ? (
+              <Section title="Production approvals">
+                <ServiceApprovals name={s.name} />
+              </Section>
+            ) : null}
+          </>
+        ) : null}
         {tab === "resources" && !infra ? (
           <ResourcesTab id={id} canApply={(env) => can(env === "production" ? "resource.apply.production" : "resource.apply")} onStarted={onStarted} />
-        ) : null}
-        {tab === "deps" ? <Dependencies service={s} /> : null}
-        {tab === "actions" && showActions ? (
-          <RunActions
-            id={id}
-            deployments={envs.filter(runsPods).map((env) => deployment(env)!)}
-            canRestart={can("deploy.restart")}
-            canScale={can("deploy.scale")}
-            onOpen={setOpen}
-          />
         ) : null}
         {tab === "docs" && hasDocs ? (
           <>
@@ -361,66 +420,6 @@ function ServiceView({ id }: { id: string }) {
             />
           </>
         ) : null}
-        {tab === "settings" && canUpdate ? (
-          <div className="flex max-w-[720px] flex-col gap-6">
-            <ServiceSettings service={s} canMoveTeam={can("service.update.team")} canChangeRepo={role === "admin"} />
-            {can("service.address") || can("service.delete") || (can("deploy.remove") && !infraOnly && envs.some((env) => deployed(env))) ? (
-              <Panel className="border-bad-dot/45">
-                <section aria-label="Danger zone" className="contents">
-                  <div className="px-4 pb-3 pt-4">
-                    <h2 className="type-heading text-bad-fg">Danger zone</h2>
-                  </div>
-                  {can("service.address") ? (
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4 pb-4">
-                      <div className="min-w-0 flex-[1_1_280px]">
-                        <b className="font-semibold">Change address</b>
-                        <p className="mt-0.5 text-[13.5px] text-fg-2">
-                          {s.address
-                            ? `Set here, over forge.yaml: ${s.address.host === "@" ? "the domain itself" : s.address.host || id} on ${s.address.domain || "the default domain"}. `
-                            : "Comes from forge.yaml. "}
-                          Moving it breaks the old address. Rarely needed.
-                        </p>
-                      </div>
-                      <Button kind="danger" onClick={() => setOpen({ kind: "address" })}>
-                        Change address
-                      </Button>
-                    </div>
-                  ) : null}
-                  {can("deploy.remove") && !infraOnly
-                    ? envs.filter((env) => deployed(env)).map((env) => (
-                        <div key={env} className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line px-4 py-4">
-                          <div className="min-w-0 flex-[1_1_280px]">
-                            <b className="font-semibold">Take down {env}</b>
-                            <p className="mt-0.5 text-[13.5px] text-fg-2">
-                              Stops what {id} runs in {env}. It stays in the catalog; deploy again to bring {env} back. Needed before {env} can be
-                              dropped from its environments.
-                            </p>
-                          </div>
-                          <Button kind="danger" onClick={() => setOpen({ kind: "remove", env })}>
-                            Take down {env}
-                          </Button>
-                        </div>
-                      ))
-                    : null}
-                  {can("service.delete") ? (
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-line px-4 py-4">
-                      <div className="min-w-0 flex-[1_1_280px]">
-                        <b className="font-semibold">Delete service</b>
-                        <p className="mt-0.5 text-[13.5px] text-fg-2">
-                          Takes down staging, production and any previews, and removes {id} from the catalog.{" "}
-                          {noRepo ? "Its forge.yaml is removed from the deploy repo." : "The repository is kept."}
-                        </p>
-                      </div>
-                      <Button kind="danger" onClick={() => setOpen({ kind: "delete" })}>
-                        Delete service
-                      </Button>
-                    </div>
-                  ) : null}
-                </section>
-              </Panel>
-            ) : null}
-          </div>
-        ) : null}
         {tab === "overview" && infraOnly ? (
           <InfrastructureOverview service={s} />
         ) : tab === "overview" ? (
@@ -435,12 +434,14 @@ function ServiceView({ id }: { id: string }) {
               ahead={ahead}
               deployment={deployment}
               deployed={deployed}
+              runsPods={runsPods}
               onOpen={setOpen}
             />
             {infra ? <InfrastructureOverview service={s} /> : null}
           </>
         ) : null}
-      </Tabs>
+        </Tabs>
+      )}
 
       {open?.kind === "delete" ? (
         <DeleteServiceDialog
@@ -481,58 +482,6 @@ function ServiceView({ id }: { id: string }) {
   );
 }
 
-// RunActions restarts or scales what runs in each environment, without a
-// deploy. Both last until the next deploy.
-function RunActions({
-  id,
-  deployments,
-  canRestart,
-  canScale,
-  onOpen,
-}: {
-  id: string;
-  deployments: Deployment[];
-  canRestart: boolean;
-  canScale: boolean;
-  onOpen: (o: Open) => void;
-}) {
-  return (
-    <div className="flex max-w-[720px] flex-col gap-3">
-      <Panel>
-        <section aria-label="Actions" className="contents">
-          {deployments.map((d, i) => {
-            const env = d.env as "staging" | "production";
-            return (
-              <div key={env} className={`flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-4 ${i ? "border-t border-line" : ""}`}>
-                <div className="min-w-0 flex-[1_1_280px]">
-                  <div className="flex items-center gap-2">
-                    <EnvTag kind={env} />
-                    <b className="font-semibold tabular-nums">{d.autoscaled ? `${pods(d.replicas)} or more` : pods(d.replicas)}</b>
-                    {d.autoscaled ? <Chip>autoscaled</Chip> : null}
-                  </div>
-                  <p className="mt-1 text-[13.5px] text-fg-2">
-                    {d.restartTime ? (
-                      <span title={exact(d.restartTime)}>Restarted {when(d.restartTime)}. </span>
-                    ) : null}
-                    {d.autoscaled
-                      ? "KEDA sets the count from CPU; change run.autoscaling in forge.yaml to change its range."
-                      : "A new count lasts until the next deploy, promote or rollback."}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  {canRestart ? <Button onClick={() => onOpen({ kind: "restart", env })}>Restart</Button> : null}
-                  {canScale && !d.autoscaled ? <Button onClick={() => onOpen({ kind: "scale", env })}>Scale</Button> : null}
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      </Panel>
-      <Cli command={`forge service restart ${id} --env ${deployments[0]?.env ?? "staging"}`} />
-    </div>
-  );
-}
-
 // argoAppsUrl is Argo CD's list of the service's Applications, on the Argo CD
 // the API links deployments to; "" when it links none.
 function argoAppsUrl(id: string, deployments: Deployment[] | undefined): string {
@@ -568,6 +517,7 @@ function OverviewTab({
   ahead,
   deployment,
   deployed,
+  runsPods,
   onOpen: setOpen,
 }: {
   id: string;
@@ -579,8 +529,15 @@ function OverviewTab({
   ahead: boolean;
   deployment: (env: string) => Deployment | undefined;
   deployed: (env: string) => boolean;
+  runsPods: (env: string) => boolean;
   onOpen: (open: Open) => void;
 }) {
+  const api = useApi();
+  // What in the catalog calls this service, beside what it calls.
+  const catalog = useQuery({ queryKey: ["services"], queryFn: () => listAllServices(api) });
+  const usedBy = (catalog.data ?? []).filter((o) => o.dependencies.includes(s.name)).map((o) => serviceId(o.name));
+  // Rolling back, restarting and scaling are on each environment's row.
+  const canRun = (env: string) => (can("deploy.rollback") && deployed(env)) || (runsPods(env) && (can("deploy.restart") || can("deploy.scale")));
   const argoApps = argoAppsUrl(id, deployments.data);
   const envs = serviceEnvs(s);
   const { resources } = useResources(id);
@@ -645,7 +602,7 @@ function OverviewTab({
         </Card>
         <div className="flex min-w-0 flex-col gap-4">
           <Card icon="link" title="Related resources">
-            {(resources.data?.length ?? 0) === 0 && s.dependencies.length === 0 ? (
+            {(resources.data?.length ?? 0) === 0 && s.dependencies.length === 0 && usedBy.length === 0 ? (
               <CardNote>No resources or dependencies.</CardNote>
             ) : (
               <ul aria-label="Related resources" className="m-0 list-none p-0">
@@ -661,6 +618,12 @@ function OverviewTab({
                   <li key={d} className="flex items-center justify-between border-b border-line py-2.5 text-[14px] last:border-b-0">
                     <NameLink href={`/services/${serviceId(d)}`}>{serviceId(d)}</NameLink>
                     <span className="text-[13px] text-fg-3">Service it calls</span>
+                  </li>
+                ))}
+                {usedBy.map((d) => (
+                  <li key={`by-${d}`} className="flex items-center justify-between border-b border-line py-2.5 text-[14px] last:border-b-0">
+                    <NameLink href={`/services/${d}`}>{d}</NameLink>
+                    <span className="text-[13px] text-fg-3">Calls this service</span>
                   </li>
                 ))}
               </ul>
@@ -688,7 +651,7 @@ function OverviewTab({
                   <th className={cth}>Commit</th>
                   <th className={cth}>Deployed</th>
                   <th className={cth}>Address</th>
-                  {can("deploy.rollback") ? <th className={cth}>Actions</th> : null}
+                  {envs.some(canRun) ? <th className={cth}>Actions</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -701,6 +664,13 @@ function OverviewTab({
                       </td>
                       <td className={ctd}>
                         <StatusBadge status={deploymentStatus(d)} title={d?.message || undefined} />
+                        {d && runsPods(env) ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] text-fg-3">
+                            <span className="tabular-nums">{d.autoscaled ? `${pods(d.replicas)} or more` : pods(d.replicas)}</span>
+                            {d.autoscaled ? <Chip>autoscaled</Chip> : null}
+                            {d.restartTime ? <span title={exact(d.restartTime)}>Restarted {when(d.restartTime)}</span> : null}
+                          </div>
+                        ) : null}
                       </td>
                       <td className={ctd}>
                         <span className={`font-mono text-[13px] ${env === "staging" && ahead ? "font-semibold text-ember-ink" : ""}`}>{d?.version || "–"}</span>
@@ -728,13 +698,25 @@ function OverviewTab({
                           </div>
                         ) : null}
                       </td>
-                      {can("deploy.rollback") ? (
+                      {envs.some(canRun) ? (
                         <td className={ctd}>
-                          {deployed(env) ? (
-                            <Button kind="quiet" size="sm" onClick={() => setOpen({ kind: "rollback", env })} aria-label={`Roll back ${env}`}>
-                              Roll back
-                            </Button>
-                          ) : null}
+                          <div className="flex flex-wrap gap-1">
+                            {can("deploy.rollback") && deployed(env) ? (
+                              <Button kind="quiet" size="sm" onClick={() => setOpen({ kind: "rollback", env })} aria-label={`Roll back ${env}`}>
+                                Roll back
+                              </Button>
+                            ) : null}
+                            {can("deploy.restart") && runsPods(env) ? (
+                              <Button kind="quiet" size="sm" onClick={() => setOpen({ kind: "restart", env })} aria-label={`Restart ${env}`} title="Restarts its pods, without a deploy">
+                                Restart
+                              </Button>
+                            ) : null}
+                            {can("deploy.scale") && runsPods(env) && !d?.autoscaled ? (
+                              <Button kind="quiet" size="sm" onClick={() => setOpen({ kind: "scale", env })} aria-label={`Scale ${env}`} title="Lasts until the next deploy, promote or rollback">
+                                Scale
+                              </Button>
+                            ) : null}
+                          </div>
                         </td>
                       ) : null}
                     </tr>
@@ -896,45 +878,6 @@ function EnvHistory({ id, env }: { id: string; env: "staging" | "production" }) 
         </TableFrame>
       )}
     </Section>
-  );
-}
-
-// Dependencies: what the service calls, and what in the catalog calls it.
-function Dependencies({ service: s }: { service: Service }) {
-  const api = useApi();
-  const id = serviceId(s.name);
-  const services = useQuery({ queryKey: ["services"], queryFn: () => listAllServices(api) });
-  const usedBy = (services.data ?? []).filter((o) => o.dependencies.includes(s.name)).map((o) => serviceId(o.name));
-  const chips = (names: string[]) => (
-    <ul className="flex flex-wrap gap-2">
-      {names.map((n) => (
-        <li key={n}>
-          <NameLink href={`/services/${n}`} className="inline-flex items-center gap-[7px] rounded-md border border-line bg-surface px-2.5 py-[5px] !text-[12.5px]">
-            <span className="font-sans text-[11px] font-normal text-fg-3">service</span>
-            {n}
-          </NameLink>
-        </li>
-      ))}
-    </ul>
-  );
-  return (
-    <>
-      <Cli command={`forge service deps ${id}`} />
-      <Section title="Depends on">
-        {s.dependencies.length ? chips(s.dependencies.map(serviceId)) : <p className="text-fg-3">{id} depends on no other service in the catalog.</p>}
-      </Section>
-      <Section title="Used by">
-        {services.isPending ? (
-          <Loading what="the catalog" />
-        ) : services.error ? (
-          <ErrorNote error={services.error} />
-        ) : usedBy.length ? (
-          chips(usedBy)
-        ) : (
-          <p className="text-fg-3">Nothing in the catalog depends on {id}.</p>
-        )}
-      </Section>
-    </>
   );
 }
 
