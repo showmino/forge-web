@@ -13,8 +13,9 @@ import { asPage, authAs, READER, renderWithApi, signIn, type Caller } from "@/te
 import { ApprovalsView } from "@/components/views/approvals";
 import ServicePage from "./(app)/services/[name]/page";
 
-// Asking for an exception, and revoking one, from the dashboard: on the
-// infrastructure repo's page and on the Approvals page, against an in-memory
+// Asking for an exception, and revoking one, from the dashboard: in a
+// service's settings (an infrastructure repo's or an app's) and on the
+// Approvals page, against an in-memory
 // Forge API with the live API's names and shapes.
 
 const nav = vi.hoisted(() => ({ params: {} as Record<string, string> }));
@@ -45,7 +46,16 @@ const granted = {
   pullRequestUrl: "https://github.com/my-org/deploy/pull/3",
 };
 
-type World = { caller: Caller; exception: boolean; calls: Record<string, unknown[]>; fail?: ConnectError };
+// An app of the same team: its exception only waives the review of its pull requests.
+const app = {
+  name: "services/network-portal",
+  displayName: "network-portal",
+  ownerTeam: "network",
+  lifecycle: Lifecycle.PRODUCTION,
+  repoUrl: "https://github.com/my-org/network-portal",
+};
+
+type World = { caller: Caller; exception: boolean; calls: Record<string, unknown[]>; fail?: ConnectError; service?: typeof network | typeof app };
 
 function world(over: Partial<World> = {}): World {
   return { caller: { teams: ["network"] }, exception: false, calls: {}, ...over };
@@ -69,8 +79,8 @@ function forge(w: World) {
       },
     });
     router.service(ServiceCatalogService, {
-      getService: () => ({ service: network }),
-      listServices: () => ({ services: [network] }),
+      getService: () => ({ service: w.service ?? network }),
+      listServices: () => ({ services: [w.service ?? network] }),
     });
     router.service(DeployService, { listDeployments: () => ({ deployments: [] }) });
     router.service(EnvironmentService, { listEnvironments: () => ({ environments: [] }) });
@@ -92,11 +102,16 @@ function forge(w: World) {
   };
 }
 
-async function openService(w: World) {
-  nav.params = { name: "infra-network" };
+// openSettings opens the service's page and its settings, where its
+// exception is.
+async function openSettings(w: World) {
+  const s = w.service ?? network;
+  nav.params = { name: s.displayName };
   renderWithApi(<ServicePage />, forge(w));
-  await screen.findByRole("heading", { name: "infra-network" });
-  await screen.findByText(/^None: who starts a production run may not approve it$|^The team approves its own runs/);
+  await screen.findByRole("heading", { name: s.displayName });
+  fireEvent.click(await screen.findByRole("button", { name: "Service settings" }));
+  await screen.findByRole("region", { name: "Settings" });
+  await screen.findByText(/^None: |^The team (approves|merges) its own/);
 }
 
 const asked = (w: World) => waitFor(() => expect((w.calls.testPermissions ?? []).some((r) => (r as { actions: string[] }).actions.includes("approval.exception"))).toBe(true));
@@ -108,10 +123,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("an exception on the repo's page", () => {
+describe("an exception in an infrastructure repo's settings", () => {
   it("lets the team ask for one, with a reason, and links the pull request", async () => {
     const w = world();
-    await openService(w);
+    await openSettings(w);
     fireEvent.click(await screen.findByRole("button", { name: "Ask for an exception" }));
     const dialog = screen.getByRole("dialog", { name: "Ask for an exception for infra-network" });
     const submit = within(dialog).getByRole("button", { name: "Ask for exception" }) as HTMLButtonElement;
@@ -127,7 +142,7 @@ describe("an exception on the repo's page", () => {
 
   it("keeps the dialog open with the API's reason when it refuses", async () => {
     const w = world({ fail: new ConnectError("services/infra-network has an exception already", Code.AlreadyExists) });
-    await openService(w);
+    await openSettings(w);
     fireEvent.click(await screen.findByRole("button", { name: "Ask for an exception" }));
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "alone" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask for exception" }));
@@ -137,7 +152,7 @@ describe("an exception on the repo's page", () => {
 
   it("lets the team revoke the one it has", async () => {
     const w = world({ exception: true });
-    await openService(w);
+    await openSettings(w);
     expect(screen.getByRole("link", { name: "github.com/my-org/deploy/pull/3" })).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Revoke exception" }));
     const dialog = screen.getByRole("dialog", { name: "Revoke the exception of infra-network" });
@@ -148,12 +163,38 @@ describe("an exception on the repo's page", () => {
     expect(w.calls.requestException).toBeUndefined();
   });
 
-  it("offers nothing to a reader", async () => {
+  it("offers nothing to a reader, who has no settings to open", async () => {
     const w = world({ caller: READER });
-    await openService(w);
-    await asked(w);
-    await new Promise((r) => setTimeout(r, 0));
+    nav.params = { name: "infra-network" };
+    renderWithApi(<ServicePage />, forge(w));
+    await screen.findByRole("heading", { name: "infra-network" });
+    await screen.findByText("None: who starts a production run may not approve it");
+    expect(screen.queryByRole("button", { name: "Service settings" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Ask for an exception" })).toBeNull();
+  });
+});
+
+describe("an exception in an app's settings", () => {
+  it("lets a team of one ask to merge its own pull requests", async () => {
+    const w = world({ service: app });
+    await openSettings(w);
+    expect(screen.getByText("None: pull requests need an approving review by someone else of team network")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for an exception" }));
+    const dialog = screen.getByRole("dialog", { name: "Ask for an exception for network-portal" });
+    // An app has no production runs to approve: the dialog speaks of its pull requests.
+    expect(dialog.textContent).toContain("merge its own pull requests in network-portal");
+    expect(dialog.textContent).not.toContain("production runs");
+    fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "I am the only one on the team" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Ask for exception" }));
+    await screen.findByRole("dialog", { name: "Pull request opened" });
+    expect(w.calls.requestException).toEqual([expect.objectContaining({ service: "services/network-portal", reason: "I am the only one on the team" })]);
+  });
+
+  it("says when it holds", async () => {
+    const w = world({ service: app, exception: true });
+    await openSettings(w);
+    expect(screen.getByText("The team merges its own pull requests (granted by bo)")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Revoke exception" })).toBeTruthy();
   });
 });
 

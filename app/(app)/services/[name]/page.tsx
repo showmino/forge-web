@@ -8,7 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { usePermissions } from "@/components/app-shell";
 import { DocReader, DocsLink, useHasDocs } from "@/components/doc-reader";
-import { ExceptionDialog, useCanAskException } from "@/components/exception-actions";
+import { ServiceException, useException } from "@/components/exception-actions";
 import { OperationLog } from "@/components/operation-log";
 import { ResourcesTab, useResources } from "@/components/resources";
 import { useApi } from "@/components/providers";
@@ -375,6 +375,7 @@ function ServiceView({ id }: { id: string }) {
             </Button>
           </div>
           <ServiceSettings service={s} canMoveTeam={can("service.update.team")} canChangeRepo={role === "admin"} />
+          <ServiceException service={s} />
           {danger}
         </section>
       ) : (
@@ -883,28 +884,10 @@ function EnvHistory({ id, env }: { id: string; env: "staging" | "production" }) 
 
 // InfrastructureOverview is the overview of an infrastructure repo: where it
 // deploys, how, and whether its team may approve its own runs.
+// Its exception is asked for and revoked in the settings.
 function InfrastructureOverview({ service: s }: { service: Service }) {
-  const api = useApi();
   const i = s.infrastructure!;
-  const canAsk = useCanAskException(s.name);
-  const [asking, setAsking] = useState(false);
-  const exception = useQuery({
-    queryKey: ["exceptions", s.name],
-    queryFn: () => api.approvals.listExceptions({ service: s.name }).then((r) => r.exceptions[0] ?? null),
-    retry: false,
-  });
-  const exceptionText = exception.isPending
-    ? "…"
-    : exception.error
-      ? "–"
-      : !exception.data
-        ? "None: who starts a production run may not approve it"
-        : exception.data.granted
-          ? `The team approves its own runs (granted by ${exception.data.grantedBy})`
-          : `Asked, not in force: ${exception.data.problem}`;
-  // Only a repo with production has runs to approve; a Forge without
-  // exceptions answers the list with an error, and then nothing is offered.
-  const offer = canAsk && i.environments.includes("production") && !exception.isPending && !exception.error;
+  const { exception, text: exceptionText } = useException(s);
   const pullRequest = exception.data?.pullRequestUrl ?? "";
   return (
     <div className="flex max-w-[720px] flex-col gap-6">
@@ -922,16 +905,8 @@ function InfrastructureOverview({ service: s }: { service: Service }) {
               ]}
             />
           </div>
-          {offer ? (
-            <div className="border-t border-line px-4 py-3">
-              <Button size="sm" onClick={() => setAsking(true)}>
-                {exception.data ? "Revoke exception" : "Ask for an exception"}
-              </Button>
-            </div>
-          ) : null}
         </Panel>
       </Section>
-      {asking ? <ExceptionDialog service={s.name} team={s.ownerTeam} revoke={!!exception.data} onClose={() => setAsking(false)} /> : null}
       {i.runs ? (
         <p className="text-fg-2">
           Forge deploys its app like any service&apos;s. Its own GitHub Actions deploy the code in infrastructure/: a merge to main deploys to
