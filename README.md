@@ -105,11 +105,13 @@ the others. The server only serves the pages and
   exception. An approved run Forge could not start shows "Run not started"
   and can be started again. Below: the exceptions and whether each holds
   (hidden on a Forge without them), each with Revoke for its team or an
-  admin. An infrastructure repo's own page shows
-  its target, environments and exception instead of deploys, with "Ask for
-  an exception" or "Revoke exception" for its team or an admin (a repo with
-  production only; `RequestException` and `RevokeException` open a pull
-  request in the deploy repo, which the dialog links), an Approvals
+  admin. Every service's settings (the gear) have an Exception section for a
+  team of one, with "Ask for an exception" or "Revoke exception" for its team
+  or an admin (`RequestException` and `RevokeException` open a pull request
+  in the deploy repo, which the dialog links): it waives the approving
+  review of the service's pull requests, and an infrastructure repo's team
+  may also approve its own production runs. An infrastructure repo's own
+  page shows its target, environments and exception instead of deploys, an Approvals
   tab instead of Deploys, and no Deploy, Promote or Preview buttons. A
   repo that also has an app (`infrastructure.runs`, from a template such as
   `nextjs-infra`) shows a service's page, with deploys, previews and
