@@ -378,6 +378,64 @@ describe("a service", () => {
     expect(related.getByText("Calls this service")).toBeTruthy();
   });
 
+  it("says when nothing is related to it, and only then", async () => {
+    nav.params = { name: "payments" };
+    renderWithApi(<ServicePage />, (router) => {
+      forge(router);
+      router.service(ServiceCatalogService, {
+        listServices: () => ({ services: [payments] }),
+        getService: () => ({ service: payments }),
+      });
+    });
+    expect(await screen.findByText("No resources or dependencies.")).toBeTruthy();
+  });
+
+  it("does not call a service unrelated while the catalog is loading", async () => {
+    nav.params = { name: "payments" };
+    renderWithApi(<ServicePage />, (router) => {
+      forge(router);
+      router.service(ServiceCatalogService, {
+        listServices: () => new Promise(() => {}),
+        getService: () => ({ service: payments }),
+      });
+    });
+    expect(await screen.findByText("Loading related resources")).toBeTruthy();
+    expect(screen.queryByText("No resources or dependencies.")).toBeNull();
+  });
+
+  it("says what failed when it cannot list what calls the service", async () => {
+    nav.params = { name: "payments" };
+    renderWithApi(<ServicePage />, (router) => {
+      forge(router);
+      router.service(ServiceCatalogService, {
+        listServices: () => {
+          throw new ConnectError("no catalog", Code.PermissionDenied);
+        },
+        getService: () => ({ service: payments }),
+      });
+    });
+    const alert = await screen.findByText(/Could not load the services that call payments/);
+    expect(alert.closest("[role=alert]")).toBeTruthy();
+    expect(screen.queryByText("No resources or dependencies.")).toBeNull();
+  });
+
+  it("says what failed when it cannot list the service's resources, and still lists what calls it", async () => {
+    nav.params = { name: "payments" };
+    renderWithApi(<ServicePage />, (router) => {
+      forge(router);
+      router.service(ResourceService, {
+        listResources: () => {
+          throw new ConnectError("database down", Code.Internal);
+        },
+        listResourcePlans: () => ({ plans: [] }),
+      });
+    });
+    expect(await screen.findByText(/Could not load the resources of payments/)).toBeTruthy();
+    const related = within(await screen.findByRole("list", { name: "Related resources" }));
+    expect(await related.findByRole("link", { name: "ledger" })).toBeTruthy();
+    expect(screen.queryByText("No resources or dependencies.")).toBeNull();
+  });
+
   it("reads its docs in a tab, page by page", async () => {
     nav.params = { name: "payments" };
     renderWithApi(<ServicePage />, forge);

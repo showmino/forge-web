@@ -38,7 +38,7 @@ import type { AuditEvent } from "@/gen/forge/v1/audit_pb";
 import type { Service } from "@/gen/forge/v1/catalog_pb";
 import { type Deployment, Deployment_Health } from "@/gen/forge/v1/deploy_pb";
 import type { Environment } from "@/gen/forge/v1/environment_pb";
-import { environmentId, isCode, listAllServices, serviceEnvs, serviceId } from "@/lib/api";
+import { environmentId, errorText, isCode, listAllServices, serviceEnvs, serviceId } from "@/lib/api";
 import { START } from "@/lib/docs";
 import { actorText, exact, isChartRef, shortCommit, timeUntil, when } from "@/lib/format";
 import { approvalStatus, auditStatus, deploymentStatus, environmentStatus } from "@/lib/status";
@@ -542,6 +542,7 @@ function OverviewTab({
   const argoApps = argoAppsUrl(id, deployments.data);
   const envs = serviceEnvs(s);
   const { resources } = useResources(id);
+  const related = (resources.data?.length ?? 0) + s.dependencies.length + usedBy.length;
   // The last deploy of either environment.
   const last = envs
     .map((env) => deployment(env))
@@ -603,9 +604,7 @@ function OverviewTab({
         </Card>
         <div className="flex min-w-0 flex-col gap-4">
           <Card icon="link" title="Related resources">
-            {(resources.data?.length ?? 0) === 0 && s.dependencies.length === 0 && usedBy.length === 0 ? (
-              <CardNote>No resources or dependencies.</CardNote>
-            ) : (
+            {related === 0 ? null : (
               <ul aria-label="Related resources" className="m-0 list-none p-0">
                 {(resources.data ?? []).map((r) => (
                   <li key={r.name} className="flex items-center justify-between border-b border-line py-2.5 text-[14px] last:border-b-0">
@@ -629,6 +628,14 @@ function OverviewTab({
                 ))}
               </ul>
             )}
+            {resources.error ? <ErrorNote error={new Error(`Could not load the resources of ${id}: ${errorText(resources.error)}`)} /> : null}
+            {catalog.error ? <ErrorNote error={new Error(`Could not load the services that call ${id}: ${errorText(catalog.error)}`)} /> : null}
+            {/* "Nothing" only once both lists have loaded and are empty. */}
+            {resources.isPending || catalog.isPending ? (
+              <Loading what="related resources" />
+            ) : related === 0 && !resources.error && !catalog.error ? (
+              <CardNote>No resources or dependencies.</CardNote>
+            ) : null}
           </Card>
         </div>
       </div>
